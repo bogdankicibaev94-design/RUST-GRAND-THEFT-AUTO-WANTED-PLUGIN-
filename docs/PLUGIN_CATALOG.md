@@ -65,6 +65,15 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 - No obvious literal Discord webhook, API-key, or password pattern was detected by the limited secret-pattern scan. This is not a guarantee that every file is free of secrets; review manually before adding configs.
 - No source file was modified during this audit.
 
+
+## Additional compatibility findings
+
+- **Stack-size overlap:** `BerriesBotsAndLoot` changes resource stacks to at least 5,000 (or five times their current stack size) and component stacks to 100. `BerriesStacksX2` independently doubles stack sizes and restores values captured at its own initialization when unloaded. These plugins can overwrite each other's values depending on load/unload order. Before changing either plugin, decide which one owns stack-size policy and test both load orders and unload behavior.
+- **`/kit` command gap:** `BerriesCore` advertises `/kit` in its welcome messages, and `BerriesAdminOP` can invoke `/kit`. The in-repository `BerriesKits` plugin registers `/bkits`, not `/kit`. Therefore `/kit` appears to be supplied by an external plugin or is a stale command reference; verify the live server's plugin list before treating it as an internal BerriesKits dependency.
+- **BerriesKits linkage:** its description says it stores scientist outfit profiles for Wanted divisions, but no direct Oxide plugin reference from `BerriesWanted` to `BerriesKits` was found in the current source snapshot. Do not assume the two are automatically integrated without checking the actual equip flow.
+- **BerriesBotsAndLoot behavior:** beyond loot cleanup and loot quantity changes, it initializes spawned `NPCPlayer` health to 110. This can affect NPCs spawned by other plugins, including Wanted-related NPCs, depending on their entity type and spawn lifecycle.
+- **Diagnostic plugins:** `BerriesRoadProbe` uses reflection to inspect road/monument internals. `BerriesTestPlugins` is a test utility that can spawn Arctic/Naval scientist suit tests and schedules cleanup. Keep these clearly identified as diagnostic/test tools when preparing a production deployment.
+
 ## Next review priorities
 
 1. Keep the **BerriesWanted** NPC/vehicle engine as a separate focused workstream; verify native seat occupancy, driver role, NPC navigation/AI, vehicle routing and monument arrival independently.
