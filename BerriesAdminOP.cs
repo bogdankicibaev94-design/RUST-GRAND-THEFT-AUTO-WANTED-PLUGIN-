@@ -6,7 +6,7 @@ using UnityEngine;
 using Random = UnityEngine.Random;
 namespace Oxide.Plugins
 {
-    [Info("BerriesAdminOP", "HyperX", "27.1.0-beta4")]
+    [Info("BerriesAdminOP", "HyperX", "27.2.0-beta1")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
@@ -173,7 +173,7 @@ namespace Oxide.Plugins
             var p = arg.Player();
             int tab;
             if (p == null || p.userID != 76561199705997204 || arg.Args == null ||
-                arg.Args.Length != 1 || !int.TryParse(arg.Args[0], out tab) || tab < 0 || tab >= 12)
+                arg.Args.Length != 1 || !int.TryParse(arg.Args[0], out tab) || tab < 0 || tab >= 13)
                 return;
 
             _tab[p.userID] = tab;
@@ -210,6 +210,39 @@ namespace Oxide.Plugins
             }
         }
 
+        [ConsoleCommand("berries.opdiag")]
+        private void CmdOpDiag(ConsoleSystem.Arg arg)
+        {
+            var p = arg.Player();
+            if (p == null || p.userID != 76561199705997204 || arg.Args == null || arg.Args.Length != 1) return;
+            int mode;
+            if (!int.TryParse(arg.Args[0], out mode) || mode < 0 || mode > 2) return;
+            int loaded = 0;
+            string[] names = { "BerriesAdminOP", "BerriesWanted", "BerriesCore", "BerriesSkills", "BerriesSkins", "BerriesRacingCars", "BerriesKits", "BerriesRoadProbe" };
+            var report = new System.Text.StringBuilder();
+            report.AppendLine("[Berries Control] Диагностика");
+            if (mode == 0 || mode == 2)
+            {
+                foreach (var name in names)
+                {
+                    bool ok = plugins.Find(name) != null;
+                    if (ok) loaded++;
+                    report.AppendLine((ok ? "[OK] " : "[--] ") + name);
+                }
+            }
+            if (mode == 1)
+            {
+                report.AppendLine("Активных игроков: " + BasePlayer.activePlayerList.Count);
+                report.AppendLine("Сущностей сервера: " + BaseNetworkable.serverEntities.Count);
+                report.AppendLine("Память CLR: " + (System.GC.GetTotalMemory(false) / 1048576L) + " MB");
+                report.AppendLine("Время сервера: " + System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            }
+            if (mode == 2)
+                report.AppendLine(plugins.Find("BerriesWanted") != null ? "BerriesWanted загружен; игровая логика требует отдельного теста." : "BerriesWanted НЕ загружен.");
+            PrintWarning(report.ToString());
+            SendReply(p, "Диагностика отправлена в консоль сервера. Загружено проверяемых плагинов: " + loaded + "/" + names.Length + ".");
+            DrawOp(p);
+        }
         private void DrawOp(BasePlayer p)
         {
             CuiHelper.DestroyUi(p, OpUI);
@@ -224,19 +257,31 @@ namespace Oxide.Plugins
             ui.Add(new CuiLabel { Text = { Text = "CONTROL CENTER  •  27.1", FontSize = 11, Align = TextAnchor.MiddleRight, Color = "1 0.78 0.80 1" }, RectTransform = { AnchorMin = "0.70 0.925", AnchorMax = "0.94 1" } }, OpUI);
             ui.Add(new CuiButton { Button = { Close = OpUI, Color = "0.13 0.13 0.16 1" }, RectTransform = { AnchorMin = "0.95 0.938", AnchorMax = "0.985 0.985" }, Text = { Text = "×", FontSize = 21, Align = TextAnchor.MiddleCenter } }, OpUI);
 
-            string[] tabs = { "АВИАЦИЯ", "ЧИНУКИ", "ЯЩИКИ", "ТЕХНИКА", "БОТЫ", "АПОКАЛИПСИС", "ЧИТЫ СЕБЕ", "ОРУЖИЕ", "РЕСУРСЫ", "ТУРЕЛИ / МИНЫ", "ПОГОДА / МИР", "ТЕЛЕПОРТ" };
-            string[] tabSub = { "AIR", "CHINOOK", "CRATES", "VEHICLES", "NPC", "CHAOS", "PLAYER", "WEAPONS", "ITEMS", "DEFENSE", "WORLD", "TELEPORT" };
+            string[] tabs = { "АВИАЦИЯ", "ЧИНУКИ", "ЯЩИКИ", "ТЕХНИКА", "БОТЫ", "АПОКАЛИПСИС", "ЧИТЫ СЕБЕ", "ОРУЖИЕ", "РЕСУРСЫ", "ТУРЕЛИ / МИНЫ", "ПОГОДА / МИР", "ТЕЛЕПОРТ", "ТЕСТЫ АГЕНТА" };
+            string[] tabSub = { "AIR", "CHINOOK", "CRATES", "VEHICLES", "NPC", "CHAOS", "PLAYER", "WEAPONS", "ITEMS", "DEFENSE", "WORLD", "TELEPORT", "DIAGNOSTICS" };
 
             // Left navigation rail
             ui.Add(new CuiPanel { Image = { Color = "0.055 0.058 0.066 1" }, RectTransform = { AnchorMin = "0.012 0.025", AnchorMax = "0.222 0.91" } }, OpUI, OpUI + "_Nav");
             ui.Add(new CuiLabel { Text = { Text = "РАЗДЕЛЫ", FontSize = 14, Align = TextAnchor.MiddleLeft, Color = "0.88 0.88 0.90 1" }, RectTransform = { AnchorMin = "0.08 0.94", AnchorMax = "0.92 0.995" } }, OpUI + "_Nav");
-            for (int i = 0; i < 12; i++)
+            for (int i = 0; i < 13; i++)
             {
-                float top = 0.925f - i * 0.076f;
+                float top = 0.925f - i * 0.068f;
                 string col = i == curTab ? "0.58 0.035 0.075 1" : "0.085 0.088 0.10 1";
                 ui.Add(new CuiButton { Button = { Command = $"berries.optab {i}", Color = col }, RectTransform = { AnchorMin = $"0.055 {top - 0.066f}", AnchorMax = $"0.945 {top}" }, Text = { Text = $"{i + 1:00}   {tabs[i]}\n      {tabSub[i]}", FontSize = 13, Align = TextAnchor.MiddleLeft, Color = i == curTab ? "1 1 1 1" : "0.78 0.79 0.82 1" } }, OpUI + "_Nav");
             }
 
+            if (curTab == 12)
+            {
+                ui.Add(new CuiPanel { Image = { Color = "0.055 0.058 0.066 1" }, RectTransform = { AnchorMin = "0.245 0.055", AnchorMax = "0.98 0.815" } }, OpUI, OpUI + "_AgentDiag");
+                ui.Add(new CuiLabel { Text = { Text = "BERRIES CONTROL  /  ДИАГНОСТИКА", FontSize = 19, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0.03 0.84", AnchorMax = "0.97 0.96" } }, OpUI + "_AgentDiag");
+                ui.Add(new CuiLabel { Text = { Text = "Локальный агент Windows не подключён к серверу автоматически. Этот раздел проверяет серверную часть и плагины.", FontSize = 11, Align = TextAnchor.MiddleLeft, Color = "0.72 0.74 0.78 1" }, RectTransform = { AnchorMin = "0.03 0.73", AnchorMax = "0.97 0.84" } }, OpUI + "_AgentDiag");
+                ui.Add(new CuiButton { Button = { Command = "berries.opdiag 0", Color = "0.16 0.20 0.24 1" }, RectTransform = { AnchorMin = "0.04 0.56", AnchorMax = "0.48 0.69" }, Text = { Text = "ПРОВЕРИТЬ ПЛАГИНЫ", FontSize = 14, Align = TextAnchor.MiddleCenter } }, OpUI + "_AgentDiag");
+                ui.Add(new CuiButton { Button = { Command = "berries.opdiag 1", Color = "0.16 0.20 0.24 1" }, RectTransform = { AnchorMin = "0.52 0.56", AnchorMax = "0.96 0.69" }, Text = { Text = "СВОДКА СЕРВЕРА", FontSize = 14, Align = TextAnchor.MiddleCenter } }, OpUI + "_AgentDiag");
+                ui.Add(new CuiButton { Button = { Command = "berries.opdiag 2", Color = "0.58 0.035 0.075 1" }, RectTransform = { AnchorMin = "0.04 0.37", AnchorMax = "0.96 0.50" }, Text = { Text = "ПРОВЕРИТЬ BERRIES WANTED", FontSize = 14, Align = TextAnchor.MiddleCenter } }, OpUI + "_AgentDiag");
+                ui.Add(new CuiLabel { Text = { Text = "Результаты проверок выводятся в игровой чат и серверную консоль. Проверки не создают и не удаляют игровые сущности.", FontSize = 12, Align = TextAnchor.UpperLeft, Color = "0.78 0.80 0.83 1" }, RectTransform = { AnchorMin = "0.04 0.12", AnchorMax = "0.96 0.31" } }, OpUI + "_AgentDiag");
+                CuiHelper.AddUi(p, ui);
+                return;
+            }
             string[][] btns = {
                 new[] { "ПАТРУЛЬНЫЙ ВЕРТОЛЁТ", "ПАТРУЛЬНЫЙ ВЕРТОЛЁТ", "ПАТРУЛЬНЫЙ ВЕРТОЛЁТ", "ПАТРУЛЬНЫЙ ВЕРТОЛЁТ", "МИНИКОПТЕР", "МИНИКОПТЕР", "БОЕВОЙ ВЕРТОЛЁТ", "БОЕВОЙ ВЕРТОЛЁТ", "ВОЗДУШНЫЙ ШАР", "ВОЗДУШНЫЙ ШАР", "УРОНИТЬ ВСЕ ВЕРТОЛЁТЫ", "УДАЛИТЬ ВСЕ МИНИКИ", "ВЗОРВАТЬ ВСЕ ВЕРТОЛЁТЫ", "ВЕРТОЛЁТ НАД ГОЛОВОЙ", "ЭСКАДРИЛЬЯ В НЕБЕ", "ПОДЖЕЧЬ ВСЕ ВЕРТОЛЁТЫ", "УДАЛИТЬ ОБЛОМКИ", "ОЧИСТИТЬ ВСЁ" },
                 new[] { "ЧИНУК CH47", "ЧИНУК CH47", "ЧИНУК CH47", "ЧИНУК CH47", "КРЕЙТ ЧИНУКА", "КРЕЙТ ЧИНУКА", "КРЕЙТ ЧИНУКА", "КРЕЙТ ЧИНУКА", "КРЕЙТ ЧИНУКА", "ВЗЛОМАТЬ ВСЕ КРЕЙТЫ", "ЯЩИК С НЕФТЯНКИ", "ЯЩИК С НЕФТЯНКИ", "ЯЩИК С НЕФТЯНКИ", "ДОЖДЬ ИЗ КРЕЙТОВ", "КРУГ ИЗ КРЕЙТОВ", "УРОНИТЬ ВСЕ ЧИНУКИ", "УДАЛИТЬ ВСЕ КРЕЙТЫ", "ОЧИСТИТЬ ВСЁ" },
