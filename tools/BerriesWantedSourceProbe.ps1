@@ -69,13 +69,14 @@ foreach ($group in $groups) {
 
     Add-Line ('Совпадений: ' + $hitIndexes.Count + '; показаны первые 16 с контекстом.')
     $shown = 0
-    $printed = New-Object 'System.Collections.Generic.HashSet[int]'
+    $printed = @{}
     foreach ($index in $hitIndexes) {
         if ($shown -ge 16) { break }
         $start = [Math]::Max(0, $index - 3)
         $end = [Math]::Min($wantedLines.Length - 1, $index + 5)
         for ($j = $start; $j -le $end; $j++) {
-            if ($printed.Add($j)) {
+            if (!$printed.ContainsKey($j)) {
+                $printed[$j] = $true
                 Add-Line ('{0,5}: {1}' -f ($j + 1), $wantedLines[$j])
             }
         }
