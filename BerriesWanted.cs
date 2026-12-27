@@ -16,7 +16,7 @@ namespace Oxide.Plugins
         private string _roadSci = RoadScientistPrefab;
         private string _rigSci = OilRigScientistPrefab;
         private string _heavySci = HeavyScientistPrefab;
-        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public bool ChaseFinalApproach; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; public int PendingMounts; public int MountSuccesses; public int MountFailures; public int WantedCrew; }
+        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public bool ChaseFinalApproach; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; public int PendingMounts; public int MountSuccesses; public int MountFailures; public int WantedCrew; public HashSet<HumanNPC> PendingDismounts = new HashSet<HumanNPC>(); }
         private class RoadNode { public Vector3 Pos; public int Road; public List<int> Links = new List<int>(); }
         private class RouteQueue : IComparable<RouteQueue> { public int Node; public float Distance; public int Serial; public int CompareTo(RouteQueue other) { int c = Distance.CompareTo(other.Distance); return c != 0 ? c : Serial.CompareTo(other.Serial); } }
         private readonly List<RoadNode> _roadNodes = new List<RoadNode>();
@@ -252,7 +252,8 @@ namespace Oxide.Plugins
                             var currentMount = bot.GetMounted();
                             if (currentMount != null) currentMount.DismountPlayer(bot);
                             // Let the native mount release finish before rebuilding the scientist navigator.
-                            timer.Once(0.15f, () => CompleteCrewDismount(bot, cv.Target, 0));
+                            cv.PendingDismounts.Add(bot);
+                            timer.Once(0.15f, () => CompleteCrewDismount(cv, bot, cv.Target, 0));
                         }
 
                         cv.Crew.Clear();
@@ -290,6 +291,11 @@ namespace Oxide.Plugins
                     }
                     else if (cv.State == 4)
                     {
+                        if (cv.PendingDismounts.Count > 0)
+                        {
+                            if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                            continue;
+                        }
                         if (cv.Route == null)
                         {
                             if (!_roadGraphReady && Time.realtimeSinceStartup >= _nextRoadGraphRetry)
@@ -587,9 +593,14 @@ namespace Oxide.Plugins
             cv.RouteDestination = bestName;
             return true;
         }
-        private void CompleteCrewDismount(HumanNPC bot, BasePlayer target, int retry)
+        private void CompleteCrewDismount(ChaseVeh cv, HumanNPC bot, BasePlayer target, int retry)
         {
-            if (bot == null || bot.IsDestroyed || bot.IsDead()) return;
+            if (cv == null) return;
+            if (bot == null || bot.IsDestroyed || bot.IsDead())
+            {
+                if (bot != null) cv.PendingDismounts.Remove(bot);
+                return;
+            }
 
             var mounted = bot.GetMounted();
             if (mounted != null)
@@ -597,11 +608,12 @@ namespace Oxide.Plugins
                 if (retry < 2)
                 {
                     mounted.DismountPlayer(bot);
-                    timer.Once(0.15f, () => CompleteCrewDismount(bot, target, retry + 1));
+                    timer.Once(0.15f, () => CompleteCrewDismount(cv, bot, target, retry + 1));
                     return;
                 }
 
-                Puts($"[BerriesWanted v39.1][DISMOUNT_FAILED] npc={bot.ShortPrefabName} id={(bot.net == null ? "?" : bot.net.ID.ToString())} mount={mounted.ShortPrefabName}; vehicle departure is delayed only by the initial safety window.");
+                Puts($"[BerriesWanted v39.1][DISMOUNT_RETRY] npc={bot.ShortPrefabName} id={(bot.net == null ? "?" : bot.net.ID.ToString())} mount={mounted.ShortPrefabName}; vehicle stays parked until native dismount succeeds.");
+                timer.Once(1f, () => CompleteCrewDismount(cv, bot, target, 0));
                 return;
             }
 
@@ -632,6 +644,7 @@ namespace Oxide.Plugins
             if (target != null && target.IsConnected && brain != null && brain.Events?.Memory != null)
                 brain.Events.Memory.Entity.Set(target, 0);
 
+            cv.PendingDismounts.Remove(bot);
             bot.SendNetworkUpdateImmediate();
             LogCrewNavigation(bot, "RESTORED");
             timer.Once(0.75f, () => LogCrewNavigation(bot, "AFTER_0.75S"));
