@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "37.0.0")]
+    [Info("BerriesWanted", "HyperX", "39.0.0")]
     public class BerriesWanted : RustPlugin
     {
         private const string WantedUI = "Berries_Wanted_UI";
@@ -16,17 +16,18 @@ namespace Oxide.Plugins
         private string _roadSci = RoadScientistPrefab;
         private string _rigSci = OilRigScientistPrefab;
         private string _heavySci = HeavyScientistPrefab;
-        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public int State; public float StateTimer; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; }
+        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public bool ChaseFinalApproach; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; }
         private class RoadNode { public Vector3 Pos; public int Road; public List<int> Links = new List<int>(); }
         private class RouteQueue : IComparable<RouteQueue> { public int Node; public float Distance; public int Serial; public int CompareTo(RouteQueue other) { int c = Distance.CompareTo(other.Distance); return c != 0 ? c : Serial.CompareTo(other.Serial); } }
         private readonly List<RoadNode> _roadNodes = new List<RoadNode>();
         private bool _roadGraphReady;
+        private float _nextRoadGraphRetry;
         private class WantedState { public int Stars = 0, Kills = 0; public float HideTimer = 0f, NextWave = 0f; public Vector3 SearchPos; public MapMarkerGenericRadius Zone; public List<BaseEntity> Squad = new List<BaseEntity>(); public List<ChaseVeh> Cars = new List<ChaseVeh>(); }
         private Dictionary<ulong, WantedState> _st = new Dictionary<ulong, WantedState>(); private HashSet<ulong> _disabled = new HashSet<ulong>();
         private WantedState GetSt(ulong id) { if (!_st.ContainsKey(id)) _st[id] = new WantedState(); return _st[id]; }
         private void OnServerInitialized()
         {
-            Puts($"[BerriesWanted v37] Дорога: {_roadSci} | Нефтянка: {_rigSci} | Тяжёлые: {_heavySci}");
+            Puts($"[BerriesWanted v39] Дорога: {_roadSci} | Нефтянка: {_rigSci} | Тяжёлые: {_heavySci}");
             timer.Every(1f, () => TickWanted());
             timer.Every(0.25f, () => DriveCars());
             timer.Every(0.75f, () => MoveAndShootSci());
@@ -117,21 +118,112 @@ namespace Oxide.Plugins
                 {
                     var cv = kv.Value.Cars[cIdx];
                     if (cv.Veh == null || cv.Veh.IsDestroyed) { kv.Value.Cars.RemoveAt(cIdx); continue; }
-                    if (cv.Target == null || !cv.Target.IsConnected) continue;
+
                     var rb = cv.Veh.GetComponent<Rigidbody>();
+                    bool needsLiveTarget = cv.State == 0 || cv.State == 1 || cv.State == 2;
+                    if (needsLiveTarget && (cv.Target == null || !cv.Target.IsConnected))
+                    {
+                        if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                        cv.State = 7;
+                        cv.Route = null;
+                        cv.RouteIndex = 0;
+                        cv.ChaseFinalApproach = false;
+                        continue;
+                    }
+
                     if (cv.State == 0)
                     {
-                        (cv.Veh as ModularCar)?.engineController?.FinishStartingEngine();
-                        float dist = Vector3.Distance(new Vector3(cv.Veh.transform.position.x, 0f, cv.Veh.transform.position.z), new Vector3(cv.Target.transform.position.x, 0f, cv.Target.transform.position.z));
-                        if (dist <= 18f) { cv.State = 1; cv.StateTimer = 3f; if (rb != null) rb.velocity = Vector3.zero; continue; }
-                        Vector3 dir = cv.Target.transform.position - cv.Veh.transform.position; dir.y = 0f;
-                        if (dir.sqrMagnitude > 0.01f)
+                        if (!_roadGraphReady && Time.realtimeSinceStartup >= _nextRoadGraphRetry)
                         {
-                            dir.Normalize();
+                            _nextRoadGraphRetry = Time.realtimeSinceStartup + 15f;
+                            BuildRoadGraph();
+                        }
+                        if (!_roadGraphReady)
+                        {
+                            if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                            continue;
+                        }
+
+                        (cv.Veh as ModularCar)?.engineController?.FinishStartingEngine();
+                        float targetDistance = GetHorizontalDistance(cv.Veh.transform.position, cv.Target.transform.position);
+                        if (targetDistance <= 18f)
+                        {
+                            cv.State = 1;
+                            cv.StateTimer = 3f;
+                            cv.Route = null;
+                            cv.ChaseFinalApproach = false;
+                            if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                            continue;
+                        }
+
+                        if (cv.ChaseFinalApproach)
+                        {
+                            if (targetDistance > 65f)
+                            {
+                                cv.ChaseFinalApproach = false;
+                                cv.Route = null;
+                                cv.NextChaseRouteTime = 0f;
+                            }
+                            else
+                            {
+                                Vector3 finalDir = cv.Target.transform.position - cv.Veh.transform.position;
+                                finalDir.y = 0f;
+                                if (finalDir.sqrMagnitude > 0.1f && rb != null)
+                                {
+                                    finalDir.Normalize();
+                                    Quaternion finalRotation = Quaternion.LookRotation(finalDir);
+                                    rb.MoveRotation(Quaternion.Slerp(rb.rotation, finalRotation, 0.08f));
+                                    rb.velocity = new Vector3(finalDir.x * 7f, rb.velocity.y, finalDir.z * 7f);
+                                }
+                                continue;
+                            }
+                        }
+
+                        if (cv.Route == null || Time.realtimeSinceStartup >= cv.NextChaseRouteTime)
+                        {
+                            cv.NextChaseRouteTime = Time.realtimeSinceStartup + 6f;
+                            if (!TryBuildChaseRoute(cv))
+                            {
+                                cv.Route = null;
+                                if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                                continue;
+                            }
+                        }
+                        if (cv.Route == null || cv.Route.Count == 0) continue;
+
+                        while (cv.RouteIndex < cv.Route.Count - 1 &&
+                               GetHorizontalDistance(cv.Veh.transform.position, cv.Route[cv.RouteIndex]) < 8f)
+                            cv.RouteIndex++;
+
+                        Vector3 waypoint = cv.Route[Mathf.Clamp(cv.RouteIndex, 0, cv.Route.Count - 1)];
+                        Vector3 dir = waypoint - cv.Veh.transform.position;
+                        dir.y = 0f;
+                        float distance = dir.magnitude;
+
+                        if (cv.RouteIndex >= cv.Route.Count - 1 && distance < 10f)
+                        {
+                            float remainingToTarget = GetHorizontalDistance(cv.Veh.transform.position, cv.Target.transform.position);
+                            cv.Route = null;
+                            if (remainingToTarget <= 65f)
+                            {
+                                cv.ChaseFinalApproach = true;
+                                cv.NextChaseRouteTime = Time.realtimeSinceStartup;
+                            }
+                            else
+                            {
+                                cv.ChaseFinalApproach = false;
+                                cv.NextChaseRouteTime = Time.realtimeSinceStartup + 3f;
+                            }
+                            if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                            continue;
+                        }
+                        if (distance > 0.1f && rb != null)
+                        {
+                            dir /= distance;
                             Quaternion desiredRotation = Quaternion.LookRotation(dir);
-                            if (rb != null) rb.MoveRotation(Quaternion.Slerp(rb.rotation, desiredRotation, 0.12f));
-                            else cv.Veh.transform.rotation = Quaternion.Slerp(cv.Veh.transform.rotation, desiredRotation, 0.12f);
-                            if (rb != null) { float speed = cv.Tier == 2 ? 15f : 13f; rb.velocity = new Vector3(dir.x * speed, rb.velocity.y, dir.z * speed); }
+                            rb.MoveRotation(Quaternion.Slerp(rb.rotation, desiredRotation, 0.10f));
+                            float speed = cv.Tier == 2 ? 10f : 12f;
+                            rb.velocity = new Vector3(dir.x * speed, rb.velocity.y, dir.z * speed);
                         }
                     }
                     else if (cv.State == 1)
@@ -140,29 +232,53 @@ namespace Oxide.Plugins
                         cv.StateTimer -= 0.25f;
                         if (cv.StateTimer > 0f) continue;
 
-                        // Every scientist dismounts, including the driver. The vehicle departs separately.
+                        var modularCar = cv.Veh as ModularCar;
+                        if (modularCar != null)
+                        {
+                            var actualDriver = modularCar.GetDriver() as HumanNPC;
+                            if (actualDriver != null) cv.Driver = actualDriver;
+                        }
+
+                        bool driverStays = cv.Driver != null && !cv.Driver.IsDestroyed &&
+                                           !cv.Driver.IsDead() && cv.Driver.GetMounted() != null &&
+                                           UnityEngine.Random.Range(0f, 1f) >= 0.60f;
+
                         for (int i = 0; i < cv.Crew.Count; i++)
                         {
                             var bot = cv.Crew[i];
                             if (bot == null || bot.IsDestroyed) continue;
+                            if (driverStays && bot == cv.Driver) continue;
+
                             var currentMount = bot.GetMounted();
                             if (currentMount != null) currentMount.DismountPlayer(bot);
-                            if (bot.Brain?.Events?.Memory != null) bot.Brain.Events.Memory.Entity.Set(cv.Target, 0);
+                            if (cv.Target != null && cv.Target.IsConnected && bot.Brain?.Events?.Memory != null)
+                                bot.Brain.Events.Memory.Entity.Set(cv.Target, 0);
                             var nav = bot.GetComponent<BaseNavigator>();
                             if (nav != null) { nav.CanUseNavMesh = true; nav.enabled = true; }
                             if (bot.Brain != null) bot.Brain.enabled = true;
                             bot.SendNetworkUpdateImmediate();
                         }
+
                         cv.Crew.Clear();
-                        cv.State = 4;
                         cv.Route = null;
                         cv.RouteIndex = 0;
                         cv.StateTimer = 0f;
+                        if (driverStays)
+                        {
+                            cv.State = 6;
+                            Puts("[BerriesWanted v39] Водитель остался в машине; машина припаркована и не удаляется.");
+                        }
+                        else
+                        {
+                            cv.Driver = null;
+                            cv.State = 4;
+                            Puts("[BerriesWanted v39] Экипаж высадился; машина направляется к ближайшему доступному РТ.");
+                        }
                     }
                     else if (cv.State == 2)
                     {
                         (cv.Veh as ModularCar)?.engineController?.FinishStartingEngine();
-                        if (Vector3.Distance(cv.Veh.transform.position, cv.Target.transform.position) > 150f)
+                        if (cv.Target != null && Vector3.Distance(cv.Veh.transform.position, cv.Target.transform.position) > 150f)
                         {
                             cv.Veh.Kill();
                             kv.Value.Cars.RemoveAt(cIdx);
@@ -179,37 +295,45 @@ namespace Oxide.Plugins
                     {
                         if (cv.Route == null)
                         {
+                            if (!_roadGraphReady && Time.realtimeSinceStartup >= _nextRoadGraphRetry)
+                            {
+                                _nextRoadGraphRetry = Time.realtimeSinceStartup + 15f;
+                                BuildRoadGraph();
+                            }
                             if (cv.StateTimer > 0f) { cv.StateTimer -= 0.25f; continue; }
                             if (!TryBuildVehicleRoute(cv))
                             {
-                                // Never abandon the road route and never despawn on an arbitrary road.
                                 cv.StateTimer = 5f;
-                                Puts("[BerriesWanted v37] Маршрут до РТ пока не найден; машина остаётся на месте и повторит поиск.");
+                                Puts("[BerriesWanted v39] Маршрут до РТ пока не найден; машина остаётся на месте и повторит поиск.");
                                 continue;
                             }
-                            Puts($"[BerriesWanted v37] Маршрут машины построен: {cv.Route.Count} точек -> {cv.RouteDestination}.");
+                            Puts($"[BerriesWanted v39] Маршрут машины построен: {cv.Route.Count} точек -> {cv.RouteDestination}.");
                         }
+
                         (cv.Veh as ModularCar)?.engineController?.FinishStartingEngine();
                         while (cv.RouteIndex < cv.Route.Count - 1 &&
-                               Vector3.Distance(cv.Veh.transform.position, cv.Route[cv.RouteIndex]) < 4.5f) cv.RouteIndex++;
+                               GetHorizontalDistance(cv.Veh.transform.position, cv.Route[cv.RouteIndex]) < 5f)
+                            cv.RouteIndex++;
+
                         Vector3 waypoint = cv.Route[Mathf.Clamp(cv.RouteIndex, 0, cv.Route.Count - 1)];
-                        Vector3 dir = waypoint - cv.Veh.transform.position; dir.y = 0f;
+                        Vector3 dir = waypoint - cv.Veh.transform.position;
+                        dir.y = 0f;
                         float distance = dir.magnitude;
                         if (cv.RouteIndex >= cv.Route.Count - 1 && distance < 13f)
                         {
                             cv.State = 5;
                             cv.StateTimer = 8f;
-                            if (rb != null) rb.velocity = Vector3.zero;
-                            Puts($"[BerriesWanted v37] Машина прибыла к {cv.RouteDestination}; парковка.");
+                            if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                            Puts($"[BerriesWanted v39] Машина прибыла к дорожной точке рядом с {cv.RouteDestination}; парковка.");
                             continue;
                         }
-                        if (distance > 0.1f)
+                        if (distance > 0.1f && rb != null)
                         {
                             dir /= distance;
                             Quaternion desiredRotation = Quaternion.LookRotation(dir);
-                            if (rb != null) rb.MoveRotation(Quaternion.Slerp(rb.rotation, desiredRotation, 0.055f));
+                            rb.MoveRotation(Quaternion.Slerp(rb.rotation, desiredRotation, 0.055f));
                             float speed = cv.RouteIndex < cv.Route.Count - 1 && distance < 18f ? 7.5f : 10.5f;
-                            if (rb != null) rb.velocity = new Vector3(dir.x * speed, rb.velocity.y, dir.z * speed);
+                            rb.velocity = new Vector3(dir.x * speed, rb.velocity.y, dir.z * speed);
                         }
                     }
                     else if (cv.State == 5)
@@ -220,6 +344,30 @@ namespace Oxide.Plugins
                         {
                             cv.Veh.Kill();
                             kv.Value.Cars.RemoveAt(cIdx);
+                        }
+                    }
+                    else if (cv.State == 6)
+                    {
+                        if (rb != null) rb.velocity = Vector3.Lerp(rb.velocity, new Vector3(0f, rb.velocity.y, 0f), 0.35f);
+                        if (cv.Driver == null || cv.Driver.IsDestroyed || cv.Driver.IsDead() || cv.Driver.GetMounted() == null)
+                        {
+                            cv.Driver = null;
+                            cv.State = 4;
+                            cv.Route = null;
+                            cv.RouteIndex = 0;
+                            cv.StateTimer = 0f;
+                            Puts("[BerriesWanted v39] Водитель покинул машину; начинается маршрут к РТ.");
+                        }
+                    }
+                    else if (cv.State == 7)
+                    {
+                        if (rb != null) rb.velocity = Vector3.Lerp(rb.velocity, new Vector3(0f, rb.velocity.y, 0f), 0.35f);
+                        if (cv.Target != null && cv.Target.IsConnected)
+                        {
+                            cv.State = 0;
+                            cv.Route = null;
+                            cv.RouteIndex = 0;
+                            cv.NextChaseRouteTime = 0f;
                         }
                     }
                 }
@@ -239,7 +387,7 @@ namespace Oxide.Plugins
             _roadGraphReady = false;
             try
             {
-                if (TerrainMeta.Path == null || TerrainMeta.Path.Roads == null) { PrintWarning("[BerriesWanted v37] TerrainMeta.Path/Roads ещё не готовы."); return; }
+                if (TerrainMeta.Path == null || TerrainMeta.Path.Roads == null) { PrintWarning("[BerriesWanted v39] TerrainMeta.Path/Roads ещё не готовы."); return; }
                 int roadId = 0;
                 foreach (var road in TerrainMeta.Path.Roads)
                 {
@@ -291,20 +439,93 @@ namespace Oxide.Plugins
                     }
                 }
                 _roadGraphReady = _roadNodes.Count > 0;
-                Puts($"[BerriesWanted v37] Дорожный граф готов: дорог={roadId}, узлов={_roadNodes.Count}, готовность={_roadGraphReady}.");
+                Puts($"[BerriesWanted v39] Дорожный граф готов: дорог={roadId}, узлов={_roadNodes.Count}, готовность={_roadGraphReady}.");
             }
-            catch (Exception ex) { PrintError("[BerriesWanted v37] Ошибка построения дорожного графа: " + ex); }
+            catch (Exception ex) { PrintError("[BerriesWanted v39] Ошибка построения дорожного графа: " + ex); }
         }
+        private float GetHorizontalDistance(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+
         private int FindNearestRoadNode(Vector3 pos, float maxDistance)
         {
             int best = -1;
             float bestSqr = maxDistance * maxDistance;
             for (int i = 0; i < _roadNodes.Count; i++)
             {
-                float sqr = (_roadNodes[i].Pos - pos).sqrMagnitude;
+                float distance = GetHorizontalDistance(_roadNodes[i].Pos, pos);
+                float sqr = distance * distance;
                 if (sqr < bestSqr) { bestSqr = sqr; best = i; }
             }
             return best;
+        }
+
+        private bool TryBuildChaseRoute(ChaseVeh cv)
+        {
+            if (!_roadGraphReady || cv == null || cv.Veh == null || cv.Target == null || !cv.Target.IsConnected) return false;
+            int start = FindNearestRoadNode(cv.Veh.transform.position, 150f);
+            if (start < 0) return false;
+
+            int n = _roadNodes.Count;
+            float[] dist = new float[n];
+            int[] previous = new int[n];
+            for (int i = 0; i < n; i++) { dist[i] = float.PositiveInfinity; previous[i] = -1; }
+
+            var queue = new SortedSet<RouteQueue>();
+            int serial = 0;
+            dist[start] = 0f;
+            queue.Add(new RouteQueue { Node = start, Distance = 0f, Serial = serial++ });
+
+            while (queue.Count > 0)
+            {
+                RouteQueue item = queue.Min;
+                queue.Remove(item);
+                if (item.Distance > dist[item.Node] + 0.01f) continue;
+                List<int> links = _roadNodes[item.Node].Links;
+                for (int i = 0; i < links.Count; i++)
+                {
+                    int next = links[i];
+                    float alt = dist[item.Node] + GetHorizontalDistance(_roadNodes[item.Node].Pos, _roadNodes[next].Pos);
+                    if (alt + 0.01f >= dist[next]) continue;
+                    dist[next] = alt;
+                    previous[next] = item.Node;
+                    queue.Add(new RouteQueue { Node = next, Distance = alt, Serial = serial++ });
+                }
+            }
+
+            Vector3 targetPos = cv.Target.transform.position;
+            int bestNode = -1;
+            float bestCost = float.PositiveInfinity;
+            const float maxTargetRoadGap = 65f;
+            for (int i = 0; i < n; i++)
+            {
+                if (float.IsInfinity(dist[i])) continue;
+                float gap = GetHorizontalDistance(_roadNodes[i].Pos, targetPos);
+                if (gap > maxTargetRoadGap) continue;
+                float cost = dist[i] + gap * 1.8f;
+                if (cost < bestCost) { bestCost = cost; bestNode = i; }
+            }
+            if (bestNode < 0) return false;
+
+            var reverse = new List<Vector3>();
+            int cursor = bestNode;
+            int guard = 0;
+            while (cursor >= 0 && guard++ <= n)
+            {
+                reverse.Add(_roadNodes[cursor].Pos);
+                if (cursor == start) break;
+                cursor = previous[cursor];
+            }
+            if (reverse.Count == 0 || cursor != start) return false;
+
+            reverse.Reverse();
+            cv.Route = reverse;
+            cv.RouteIndex = reverse.Count > 1 ? 1 : 0;
+            cv.RouteDestination = "цель по дорожной сети";
+            return true;
         }
         private bool TryBuildVehicleRoute(ChaseVeh cv)
         {
@@ -542,18 +763,18 @@ namespace Oxide.Plugins
                 Item suit = ItemManager.CreateByName(shortname, 1);
                 if (suit == null)
                 {
-                    Puts($"[BerriesWanted v37] Не удалось создать костюм {shortname} для {label}.");
+                    Puts($"[BerriesWanted v39] Не удалось создать костюм {shortname} для {label}.");
                     return;
                 }
                 npc.inventory.containerWear.Clear();
                 if (!suit.MoveToContainer(npc.inventory.containerWear))
                 {
                     suit.Remove();
-                    Puts($"[BerriesWanted v37] Не удалось надеть костюм {shortname} на {label}.");
+                    Puts($"[BerriesWanted v39] Не удалось надеть костюм {shortname} на {label}.");
                     return;
                 }
                 npc.SendNetworkUpdateImmediate();
-                Puts($"[BerriesWanted v37] Костюм назначен: {label} | {shortname}.");
+                Puts($"[BerriesWanted v39] Костюм назначен: {label} | {shortname}.");
             });
         }
         private void EquipCar(BaseVehicle veh, int tier)
@@ -622,6 +843,20 @@ namespace Oxide.Plugins
                 }
             }
             if (veh == null) return;
+            if (_roadGraphReady && target != null)
+            {
+                int spawnRoadNode = FindNearestRoadNode(pos, 180f);
+                if (spawnRoadNode >= 0)
+                {
+                    Vector3 roadSpawn = GetGroundPos(_roadNodes[spawnRoadNode].Pos);
+                    if (GetHorizontalDistance(roadSpawn, target.transform.position) >= 250f)
+                    {
+                        pos = roadSpawn;
+                        veh.transform.position = roadSpawn;
+                        veh.SendNetworkUpdateImmediate();
+                    }
+                }
+            }
             s.Squad.Add(veh);
             var cv = new ChaseVeh { Veh = veh, Target = target, Tier = tier, State = 0 };
             string pref = tier == 6 ? _heavySci : (tier == 4 ? _rigSci : _roadSci);
@@ -633,7 +868,7 @@ namespace Oxide.Plugins
                 var mountPoints = veh.GetComponentsInChildren<BaseMountable>();
                 if (mountPoints == null || mountPoints.Length == 0)
                 {
-                    Puts("[BerriesWanted v37] У машины нет нативных посадочных мест; экипаж не создаётся.");
+                    Puts("[BerriesWanted v39] У машины нет нативных посадочных мест; экипаж не создаётся.");
                     return;
                 }
                 int wantedCrew = tier == 2 ? 1 : 4;
@@ -673,16 +908,18 @@ namespace Oxide.Plugins
                         bot.SendNetworkUpdateImmediate();
                         cv.Crew.Add(bot);
                         s.Squad.Add(bot);
+                        var modularCar = veh as ModularCar;
+                        if (modularCar != null && modularCar.GetDriver() == bot) cv.Driver = bot;
                         spawnedCrew++;
                     }
                     else
                     {
                         // No fake parenting, no transform offsets: failed native mount means no NPC.
                         bot.Kill();
-                        Puts("[BerriesWanted v37] Нативная посадка не удалась; NPC удалён без SetParent.");
+                        Puts("[BerriesWanted v39] Нативная посадка не удалась; NPC удалён без SetParent.");
                     }
                 }
-                Puts($"[BerriesWanted v37] Нативная посадка экипажа: {spawnedCrew}/{wantedCrew}.");
+                Puts($"[BerriesWanted v39] Нативная посадка экипажа: {spawnedCrew}/{wantedCrew}.");
             });
             s.Cars.Add(cv);
         }

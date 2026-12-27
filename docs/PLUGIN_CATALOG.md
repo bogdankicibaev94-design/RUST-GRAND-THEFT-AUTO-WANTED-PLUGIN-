@@ -23,7 +23,7 @@ Scope: all 14 C# plugin files currently present in the repository.
 | `BerriesSkins` | 6.1.0 | Skin browser, search, filters, favorites and application | `/skin`, `/skins`, `/addskin` |
 | `BerriesStacksX2` | 1.0.0 | Stack-size changes | — |
 | `BerriesTestPlugins` | 1.3.0 | Temporary scientist suit and road-scan tests | `/btest` |
-| `BerriesWanted` | 37.0.0 | Wanted-level system, squads, vehicles, road routing and UI | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
+| `BerriesWanted` | 39.0.0 | Wanted-level system, squads, vehicles, road routing and UI | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
 
 ## Cross-plugin calls and relationships found
 
@@ -73,6 +73,16 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 - **BerriesKits linkage:** its description says it stores scientist outfit profiles for Wanted divisions, but no direct Oxide plugin reference from `BerriesWanted` to `BerriesKits` was found in the current source snapshot. Do not assume the two are automatically integrated without checking the actual equip flow.
 - **BerriesBotsAndLoot behavior:** beyond loot cleanup and loot quantity changes, it initializes spawned `NPCPlayer` health to 110. This can affect NPCs spawned by other plugins, including Wanted-related NPCs, depending on their entity type and spawn lifecycle.
 - **Diagnostic plugins:** `BerriesRoadProbe` uses reflection to inspect road/monument internals. `BerriesTestPlugins` is a test utility that can spawn Arctic/Naval scientist suit tests and schedules cleanup. Keep these clearly identified as diagnostic/test tools when preparing a production deployment.
+
+## BerriesWanted 39.0.0 — vehicle route and driver lifecycle
+
+- Vehicle approach now uses the road graph instead of steering in a straight line toward the player. It periodically rebuilds its route as the target moves.
+- If the target disconnects during approach / pre-dismount, the vehicle pauses and can resume when the target reconnects.
+- Once the crew dismounts, the route to the nearest reachable roadside monument can finish without requiring the target to remain connected.
+- A modular-car driver is identified through the vehicle's native driver getter. After passengers dismount, the driver has a 60% chance to leave; otherwise the driver stays mounted and the vehicle remains parked. If the driver later leaves, the return route begins.
+- The road graph is retried when it was unavailable during initial startup.
+- Native mount/dismount and native scientist brain/navigation are preserved. No fake parent / transform-offset seat fallback was added.
+- This remains a source-level patch. It has not been compiled against the live Rust server build or tested in-game.
 
 ## Next review priorities
 
