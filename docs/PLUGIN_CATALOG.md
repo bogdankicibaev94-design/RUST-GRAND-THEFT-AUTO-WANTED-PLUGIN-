@@ -23,7 +23,7 @@ Scope: all 14 C# plugin files currently present in the repository.
 | `BerriesSkins` | 6.1.0 | Skin browser, search, filters, favorites and application | `/skin`, `/skins`, `/addskin` |
 | `BerriesStacksX2` | 1.0.0 | Stack-size changes | — |
 | `BerriesTestPlugins` | 1.3.0 | Temporary scientist suit and road-scan tests | `/btest` |
-| `BerriesWanted` | 39.1.0-beta3 (candidate) | Wanted-level system, driver-first native crew mounting, vehicle-death crew recovery, road routing and UI; server-wide 200-entity cap | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
+| `BerriesWanted` | 39.1.0-beta4 (candidate) | Wanted-level system, full native mount-point enumeration, driver-first crew mounting, vehicle-death recovery, road routing and UI; server-wide 200-entity cap | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
 
 ## Cross-plugin calls and relationships found
 
@@ -73,6 +73,13 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 - **BerriesKits linkage:** its description says it stores scientist outfit profiles for Wanted divisions, but no direct Oxide plugin reference from `BerriesWanted` to `BerriesKits` was found in the current source snapshot. Do not assume the two are automatically integrated without checking the actual equip flow.
 - **BerriesBotsAndLoot behavior:** beyond loot cleanup and loot quantity changes, it initializes spawned `NPCPlayer` health to 110. This can affect NPCs spawned by other plugins, including Wanted-related NPCs, depending on their entity type and spawn lifecycle.
 - **Diagnostic plugins:** `BerriesRoadProbe` uses reflection to inspect road/monument internals. `BerriesTestPlugins` is a test utility that can spawn Arctic/Naval scientist suit tests and schedules cleanup. Keep these clearly identified as diagnostic/test tools when preparing a production deployment.
+
+## BerriesWanted 39.1.0-beta4 — native seat enumeration correction
+
+- Replaced direct `mountPoints` enumeration with `allMountPoints`, which includes native seat information from attached vehicle modules and is also applicable to bikes with child seat entities.
+- Driver seat is selected before passenger seats; the chase remains held until every required native seat is occupied and a mounted driver is confirmed. Modular cars additionally verify `GetDriver()`.
+- Added `[SEAT_SCAN]` / `[SEAT_POINT]` diagnostics reporting the all-mount-point count and child mountable count if a layout is incomplete.
+- This is a source-level correction prompted by beta3 reporting 0/4 seats and by the bike's root-vs-child mount mismatch. It has not yet been compiled or run on the live server.
 
 ## BerriesWanted 39.1.0-beta3 — deterministic crew and lifecycle candidate
 
