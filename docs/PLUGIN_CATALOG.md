@@ -1,7 +1,7 @@
 # Berries plugin catalog — initial static audit
 
 Audit date: 2026-12-27  
-Source: files on the repository `main` branch at the time of review.  
+Source: repository baseline plus the BerriesWanted candidate branch `fix/wanted-npc-navrestore-v40`; other plugin rows retain the versions from the initial main-branch audit.  
 Scope: all 14 C# plugin files currently present in the repository.
 
 > This is a source-level inventory, not a successful compile or live-server test. Rust/uMod APIs and behavior must still be validated against the server's exact build.
@@ -23,7 +23,7 @@ Scope: all 14 C# plugin files currently present in the repository.
 | `BerriesSkins` | 6.1.0 | Skin browser, search, filters, favorites and application | `/skin`, `/skins`, `/addskin` |
 | `BerriesStacksX2` | 1.0.0 | Stack-size changes | — |
 | `BerriesTestPlugins` | 1.3.0 | Temporary scientist suit and road-scan tests | `/btest` |
-| `BerriesWanted` | 39.0.0 | Wanted-level system, squads, vehicles, road routing and UI | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
+| `BerriesWanted` | 39.1.0-beta1 (candidate) | Wanted-level system, native vehicle seats, NPC navigation recovery, road routing and UI | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
 
 ## Cross-plugin calls and relationships found
 
@@ -91,3 +91,13 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 3. Measure the high-frequency vehicle timers in **BerriesRacingCars** and **BerriesWanted** before attempting optimizations.
 4. Verify the exact external command dependencies used by **BerriesAdminOP** on the live server.
 5. Add sanitized example configs and a server/API compatibility note when the relevant files/build information are available.
+
+## BerriesWanted 39.1.0-beta1 — NPC dismount and native seat recovery candidate
+
+- Based on the v39 source in `fix/wanted-route-lifecycle-v38`; this candidate is isolated in `fix/wanted-npc-navrestore-v40`.
+- After native dismount, the plugin now re-enables the native scientist brain and navigator, reinitializes the navigator with its existing NavMeshAgent, restores the player target memory, and logs agent state immediately and after 0.75 seconds.
+- Native seating is attempted after the NPC has had a short spawn-settle delay. The plugin verifies seat occupancy, retries a failed native mount up to three times, and logs NPC ID, seat ID, occupant and result.
+- If the vehicle has no native mount points, it is cleaned up rather than left behind without an active vehicle controller.
+- The return-to-monument route is held until every passenger has been confirmed dismounted. Failed dismounts are retried while the vehicle remains stopped.
+- The existing road graph, chase route construction, waypoint steering, and destination selection were intentionally not rewritten in this candidate.
+- **Not yet compiled or runtime-tested** against the live server. Treat as a test candidate only; do not replace the live plugin until Oxide compilation and in-game validation succeed.
