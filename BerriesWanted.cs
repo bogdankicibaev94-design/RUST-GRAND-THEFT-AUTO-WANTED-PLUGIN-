@@ -637,7 +637,6 @@ namespace Oxide.Plugins
                 if (agent != null)
                 {
                     agent.enabled = true;
-                    agent.autoRepath = true;
                     nav.Init(bot, agent);
                 }
             }
