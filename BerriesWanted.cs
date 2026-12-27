@@ -16,7 +16,7 @@ namespace Oxide.Plugins
         private string _roadSci = RoadScientistPrefab;
         private string _rigSci = OilRigScientistPrefab;
         private string _heavySci = HeavyScientistPrefab;
-        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; }
+        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public bool ChaseFinalApproach; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; }
         private class RoadNode { public Vector3 Pos; public int Road; public List<int> Links = new List<int>(); }
         private class RouteQueue : IComparable<RouteQueue> { public int Node; public float Distance; public int Serial; public int CompareTo(RouteQueue other) { int c = Distance.CompareTo(other.Distance); return c != 0 ? c : Serial.CompareTo(other.Serial); } }
         private readonly List<RoadNode> _roadNodes = new List<RoadNode>();
@@ -124,6 +124,7 @@ namespace Oxide.Plugins
                         cv.State = 7;
                         cv.Route = null;
                         cv.RouteIndex = 0;
+                        cv.ChaseFinalApproach = false;
                         continue;
                     }
 
@@ -147,8 +148,32 @@ namespace Oxide.Plugins
                             cv.State = 1;
                             cv.StateTimer = 3f;
                             cv.Route = null;
+                            cv.ChaseFinalApproach = false;
                             if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
                             continue;
+                        }
+
+                        if (cv.ChaseFinalApproach)
+                        {
+                            if (targetDistance > 65f)
+                            {
+                                cv.ChaseFinalApproach = false;
+                                cv.Route = null;
+                                cv.NextChaseRouteTime = 0f;
+                            }
+                            else
+                            {
+                                Vector3 finalDir = cv.Target.transform.position - cv.Veh.transform.position;
+                                finalDir.y = 0f;
+                                if (finalDir.sqrMagnitude > 0.1f && rb != null)
+                                {
+                                    finalDir.Normalize();
+                                    Quaternion finalRotation = Quaternion.LookRotation(finalDir);
+                                    rb.MoveRotation(Quaternion.Slerp(rb.rotation, finalRotation, 0.08f));
+                                    rb.velocity = new Vector3(finalDir.x * 7f, rb.velocity.y, finalDir.z * 7f);
+                                }
+                                continue;
+                            }
                         }
 
                         if (cv.Route == null || Time.realtimeSinceStartup >= cv.NextChaseRouteTime)
@@ -174,8 +199,18 @@ namespace Oxide.Plugins
 
                         if (cv.RouteIndex >= cv.Route.Count - 1 && distance < 10f)
                         {
+                            float remainingToTarget = GetHorizontalDistance(cv.Veh.transform.position, cv.Target.transform.position);
                             cv.Route = null;
-                            cv.NextChaseRouteTime = Time.realtimeSinceStartup + 3f;
+                            if (remainingToTarget <= 65f)
+                            {
+                                cv.ChaseFinalApproach = true;
+                                cv.NextChaseRouteTime = Time.realtimeSinceStartup;
+                            }
+                            else
+                            {
+                                cv.ChaseFinalApproach = false;
+                                cv.NextChaseRouteTime = Time.realtimeSinceStartup + 3f;
+                            }
                             if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
                             continue;
                         }
@@ -466,7 +501,7 @@ namespace Oxide.Plugins
             Vector3 targetPos = cv.Target.transform.position;
             int bestNode = -1;
             float bestCost = float.PositiveInfinity;
-            const float maxTargetRoadGap = 180f;
+            const float maxTargetRoadGap = 65f;
             for (int i = 0; i < n; i++)
             {
                 if (float.IsInfinity(dist[i])) continue;
@@ -817,7 +852,11 @@ namespace Oxide.Plugins
                 {
                     Vector3 roadSpawn = GetGroundPos(_roadNodes[spawnRoadNode].Pos);
                     if (GetHorizontalDistance(roadSpawn, target.transform.position) >= 250f)
+                    {
                         pos = roadSpawn;
+                        veh.transform.position = roadSpawn;
+                        veh.SendNetworkUpdateImmediate();
+                    }
                 }
             }
             s.Squad.Add(veh);
