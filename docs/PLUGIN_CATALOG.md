@@ -23,7 +23,7 @@ Scope: all 14 C# plugin files currently present in the repository.
 | `BerriesSkins` | 6.1.0 | Skin browser, search, filters, favorites and application | `/skin`, `/skins`, `/addskin` |
 | `BerriesStacksX2` | 1.0.0 | Stack-size changes | — |
 | `BerriesTestPlugins` | 1.3.0 | Temporary scientist suit and road-scan tests | `/btest` |
-| `BerriesWanted` | 39.1.0-beta1 (candidate) | Wanted-level system, native vehicle seats, NPC navigation recovery, road routing and UI | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
+| `BerriesWanted` | 39.1.0-beta2 (candidate) | Wanted-level system, native vehicle seats, NPC navigation recovery, road routing and UI | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
 
 ## Cross-plugin calls and relationships found
 
@@ -92,7 +92,7 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 4. Verify the exact external command dependencies used by **BerriesAdminOP** on the live server.
 5. Add sanitized example configs and a server/API compatibility note when the relevant files/build information are available.
 
-## BerriesWanted 39.1.0-beta1 — NPC dismount and native seat recovery candidate
+## BerriesWanted 39.1.0-beta2 — NPC dismount and native seat recovery candidate
 
 - Based on the v39 source in `fix/wanted-route-lifecycle-v38`; this candidate is isolated in `fix/wanted-npc-navrestore-v40`.
 - After native dismount, the plugin now re-enables the native scientist brain and navigator, reinitializes the navigator with its existing NavMeshAgent, restores the player target memory, and logs agent state immediately and after 0.75 seconds.
