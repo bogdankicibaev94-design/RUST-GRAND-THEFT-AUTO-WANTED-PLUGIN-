@@ -46,7 +46,7 @@ namespace Oxide.Plugins
             Puts($"[BerriesWanted v39] Дорога: {_roadSci} | Нефтянка: {_rigSci} | Тяжёлые: {_heavySci}");
             timer.Every(1f, () => TickWanted());
             timer.Every(0.25f, () => DriveCars());
-            timer.Every(0.75f, () => MoveAndShootSci());
+            timer.Every(0.75f, () => UpdateWantedNpcNavigation());
             timer.Once(3f, () => BuildRoadGraph());
         }
         private void DestroyWantedUI(BasePlayer p)
@@ -653,7 +653,7 @@ namespace Oxide.Plugins
                     return;
                 }
 
-                Puts($"[BerriesWanted v39.1][DISMOUNT_RETRY] npc={bot.ShortPrefabName} id={(bot.net == null ? "?" : bot.net.ID.ToString())} mount={mounted.ShortPrefabName}; vehicle stays parked until native dismount succeeds.");
+                Puts($"[BerriesWanted v39.1][DISMOUNT_RETRY] npc={bot.ShortPrefabName} id={(bot.net == null ? "?" : bot.net.ID.ToString())} mount={mounted.ShortPrefabName}; vehicle waits for native dismount before continuing its return route.");
                 timer.Once(1f, () => CompleteCrewDismount(cv, bot, target, 0));
                 return;
             }
@@ -715,7 +715,7 @@ namespace Oxide.Plugins
             Puts($"[BerriesWanted v39.1][NAV_{stage}] id={(bot.net == null ? "?" : bot.net.ID.ToString())} npc={bot.ShortPrefabName} pos={bot.transform.position} deltaFromDismount={displacement:0.0} mounted={bot.GetMounted() != null} brain={(brain == null ? "null" : brain.enabled.ToString())} nav={(nav == null ? "null" : nav.enabled.ToString())} canUseNavMesh={(nav == null ? "null" : nav.CanUseNavMesh.ToString())} {agentState}");
         }
 
-        private void MoveAndShootSci()
+        private void UpdateWantedNpcNavigation()
         {
             foreach (var kv in _st)
             {
@@ -989,7 +989,7 @@ namespace Oxide.Plugins
                 bradley.InitializeHealth(1000f, 1000f);
                 bradley.SendNetworkUpdateImmediate();
                 s.Squad.Add(bradley);
-                Puts($"[BerriesWanted v39.1][BRADLEY_SPAWN_OK] id={(bradley.net == null ? "?" : bradley.net.ID.ToString())} pos={bradley.transform.position} health={bradley.Health():0}");
+                Puts($"[BerriesWanted v39.1][BRADLEY_SPAWN_OK] id={(bradley.net == null ? "?" : bradley.net.ID.ToString())} pos={bradley.transform.position}");
             }
             catch (Exception ex)
             {
