@@ -1,0 +1,700 @@
+using System;
+using System.Collections.Generic;
+using Oxide.Game.Rust.Cui;
+using UnityEngine;
+namespace Oxide.Plugins
+{
+    [Info("BerriesWanted", "HyperX", "37.0.0")]
+    public class BerriesWanted : RustPlugin
+    {
+        private const string WantedUI = "Berries_Wanted_UI";
+        // Use explicit game prefabs. Do not infer NPC roles from whichever scientists happen to exist at server startup.
+        private const string RoadScientistPrefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_roam.prefab";
+        private const string OilRigScientistPrefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_oilrig.prefab";
+        private const string HeavyScientistPrefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_heavy.prefab";
+        private const string ArcticScientistPrefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_patrol_arctic.prefab";
+        private string _roadSci = RoadScientistPrefab;
+        private string _rigSci = OilRigScientistPrefab;
+        private string _heavySci = HeavyScientistPrefab;
+        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public int State; public float StateTimer; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; }
+        private class RoadNode { public Vector3 Pos; public int Road; public List<int> Links = new List<int>(); }
+        private class RouteQueue : IComparable<RouteQueue> { public int Node; public float Distance; public int Serial; public int CompareTo(RouteQueue other) { int c = Distance.CompareTo(other.Distance); return c != 0 ? c : Serial.CompareTo(other.Serial); } }
+        private readonly List<RoadNode> _roadNodes = new List<RoadNode>();
+        private bool _roadGraphReady;
+        private class WantedState { public int Stars = 0, Kills = 0; public float HideTimer = 0f, NextWave = 0f; public Vector3 SearchPos; public MapMarkerGenericRadius Zone; public List<BaseEntity> Squad = new List<BaseEntity>(); public List<ChaseVeh> Cars = new List<ChaseVeh>(); }
+        private Dictionary<ulong, WantedState> _st = new Dictionary<ulong, WantedState>(); private HashSet<ulong> _disabled = new HashSet<ulong>();
+        private WantedState GetSt(ulong id) { if (!_st.ContainsKey(id)) _st[id] = new WantedState(); return _st[id]; }
+        private void OnServerInitialized()
+        {
+            Puts($"[BerriesWanted v37] Дорога: {_roadSci} | Нефтянка: {_rigSci} | Тяжёлые: {_heavySci}");
+            timer.Every(1f, () => TickWanted());
+            timer.Every(0.25f, () => DriveCars());
+            timer.Every(0.75f, () => MoveAndShootSci());
+            timer.Once(3f, () => BuildRoadGraph());
+        }
+        private void DestroyWantedUI(BasePlayer p)
+        {
+            if (p == null) return;
+            CuiHelper.DestroyUi(p, WantedUI + ".Status");
+            CuiHelper.DestroyUi(p, WantedUI);
+        }
+        private void Unload() { foreach (var p in BasePlayer.activePlayerList) DestroyWantedUI(p); foreach (var kv in _st) ClearAll(kv.Value); }
+        private void ClearAll(WantedState s) { foreach (var e in s.Squad) if (e != null && !e.IsDestroyed) e.Kill(); s.Squad.Clear(); s.Cars.Clear(); if (s.Zone != null && !s.Zone.IsDestroyed) s.Zone.Kill(); }
+        [ChatCommand("wanted")] private void CmdW(BasePlayer p, string c, string[] a) { if (p != null) { int lvl = (a.Length > 0 && int.TryParse(a[0], out int v)) ? Mathf.Clamp(v, 1, 6) : 1; SetStars(p, lvl, "УРОВЕНЬ ТРЕВОГИ GTA"); } }
+        [ChatCommand("nowanted")]
+        private void CmdNoW(BasePlayer p, string c, string[] a)
+        {
+            if (p == null) return;
+            if (_disabled.Contains(p.userID)) { _disabled.Remove(p.userID); SendReply(p, "<color=#FF2A42>[Berries Wanted]</color> Система розыска <b>ВКЛЮЧЕНА</b> для вас!"); }
+            else { _disabled.Add(p.userID); var s = GetSt(p.userID); s.Stars = 0; s.Kills = 0; s.HideTimer = 0f; ClearAll(s); DestroyWantedUI(p); SendReply(p, "<color=#FF2A42>[Berries Wanted]</color> Система розыска <b>ОТКЛЮЧЕНА</b> для вас! (Включить: /nowanted)"); }
+        }
+        [ChatCommand("togglewanted")] private void CmdTogW(BasePlayer p, string c, string[] a) => CmdNoW(p, c, a);
+        [ChatCommand("clearwanted")] private void CmdCW(BasePlayer p, string c, string[] a) { if (p == null) return; var s = GetSt(p.userID); s.Stars = 0; s.Kills = 0; s.HideTimer = 0f; ClearAll(s); DestroyWantedUI(p); SendReply(p, "<color=#FF2A42>[Berries Wanted]</color> Розыск снят!"); }
+        private void DrawStars(BasePlayer p, int stars, string status, float hidePct)
+        {
+            if (p == null || !p.IsConnected) return;
+            DestroyWantedUI(p);
+            if (stars == 0) return;
+
+            string txt = $"РОЗЫСК  {stars}/6  ";
+            for (int i = 1; i <= 6; i++)
+                txt += i <= stars ? "★ " : "☆ ";
+
+            var ui = new CuiElementContainer();
+            // Compact wanted level directly above the hotbar, centered.
+            ui.Add(new CuiPanel
+            {
+                Image = { Color = "0.035 0.04 0.055 0.88" },
+                RectTransform = { AnchorMin = "0.385 0.115", AnchorMax = "0.615 0.158" }
+            }, "Overlay", WantedUI);
+            ui.Add(new CuiLabel
+            {
+                Text = { Text = txt, FontSize = 14, Align = TextAnchor.MiddleCenter, Color = "1 0.82 0.25 1" },
+                RectTransform = { AnchorMin = "0.02 0.05", AnchorMax = "0.98 0.95" }
+            }, WantedUI);
+
+            // Separate live wanted-status tile near the vanilla survival HUD.
+            ui.Add(new CuiPanel
+            {
+                Image = { Color = "0.035 0.04 0.055 0.88" },
+                RectTransform = { AnchorMin = "0.17 0.018", AnchorMax = "0.365 0.082" }
+            }, "Overlay", WantedUI + ".Status");
+            ui.Add(new CuiPanel
+            {
+                Image = { Color = "0.85 0.12 0.18 1" },
+                RectTransform = { AnchorMin = "0 0", AnchorMax = "0.025 1" }
+            }, WantedUI + ".Status");
+            ui.Add(new CuiLabel
+            {
+                Text = { Text = "!  ПОЛИЦЕЙСКИЙ РОЗЫСК", FontSize = 10, Align = TextAnchor.MiddleLeft, Color = "1 0.35 0.38 1" },
+                RectTransform = { AnchorMin = "0.06 0.53", AnchorMax = "0.98 0.98" }
+            }, WantedUI + ".Status");
+            ui.Add(new CuiLabel
+            {
+                Text = { Text = status, FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.94 0.94 0.96 1" },
+                RectTransform = { AnchorMin = "0.06 0.05", AnchorMax = "0.98 0.56" }
+            }, WantedUI + ".Status");
+            if (hidePct > 0.01f)
+                ui.Add(new CuiPanel
+                {
+                    Image = { Color = "0.18 0.78 0.35 1" },
+                    RectTransform = { AnchorMin = "0 0", AnchorMax = $"{Mathf.Clamp01(hidePct)} 0.07" }
+                }, WantedUI);
+            CuiHelper.AddUi(p, ui);
+        }
+        private Vector3 GetGroundPos(Vector3 pos)
+        {
+            RaycastHit hit;
+            if (Physics.Raycast(pos + Vector3.up * 15f, Vector3.down, out hit, 35f, LayerMask.GetMask("Terrain", "World", "Construction"))) return hit.point;
+            pos.y = TerrainMeta.HeightMap.GetHeight(pos);
+            return pos;
+        }
+        private void DriveCars()
+        {
+            foreach (var kv in _st)
+            {
+                for (int cIdx = kv.Value.Cars.Count - 1; cIdx >= 0; cIdx--)
+                {
+                    var cv = kv.Value.Cars[cIdx];
+                    if (cv.Veh == null || cv.Veh.IsDestroyed) { kv.Value.Cars.RemoveAt(cIdx); continue; }
+                    if (cv.Target == null || !cv.Target.IsConnected) continue;
+                    var rb = cv.Veh.GetComponent<Rigidbody>();
+                    if (cv.State == 0)
+                    {
+                        (cv.Veh as ModularCar)?.engineController?.FinishStartingEngine();
+                        float dist = Vector3.Distance(new Vector3(cv.Veh.transform.position.x, 0f, cv.Veh.transform.position.z), new Vector3(cv.Target.transform.position.x, 0f, cv.Target.transform.position.z));
+                        if (dist <= 18f) { cv.State = 1; cv.StateTimer = 3f; if (rb != null) rb.velocity = Vector3.zero; continue; }
+                        Vector3 dir = cv.Target.transform.position - cv.Veh.transform.position; dir.y = 0f;
+                        if (dir.sqrMagnitude > 0.01f)
+                        {
+                            dir.Normalize();
+                            Quaternion desiredRotation = Quaternion.LookRotation(dir);
+                            if (rb != null) rb.MoveRotation(Quaternion.Slerp(rb.rotation, desiredRotation, 0.12f));
+                            else cv.Veh.transform.rotation = Quaternion.Slerp(cv.Veh.transform.rotation, desiredRotation, 0.12f);
+                            if (rb != null) { float speed = cv.Tier == 2 ? 15f : 13f; rb.velocity = new Vector3(dir.x * speed, rb.velocity.y, dir.z * speed); }
+                        }
+                    }
+                    else if (cv.State == 1)
+                    {
+                        if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                        cv.StateTimer -= 0.25f;
+                        if (cv.StateTimer > 0f) continue;
+
+                        // Every scientist dismounts, including the driver. The vehicle departs separately.
+                        for (int i = 0; i < cv.Crew.Count; i++)
+                        {
+                            var bot = cv.Crew[i];
+                            if (bot == null || bot.IsDestroyed) continue;
+                            var currentMount = bot.GetMounted();
+                            if (currentMount != null) currentMount.DismountPlayer(bot);
+                            if (bot.Brain?.Events?.Memory != null) bot.Brain.Events.Memory.Entity.Set(cv.Target, 0);
+                            var nav = bot.GetComponent<BaseNavigator>();
+                            if (nav != null) { nav.CanUseNavMesh = true; nav.enabled = true; }
+                            if (bot.Brain != null) bot.Brain.enabled = true;
+                            bot.SendNetworkUpdateImmediate();
+                        }
+                        cv.Crew.Clear();
+                        cv.State = 4;
+                        cv.Route = null;
+                        cv.RouteIndex = 0;
+                        cv.StateTimer = 0f;
+                    }
+                    else if (cv.State == 2)
+                    {
+                        (cv.Veh as ModularCar)?.engineController?.FinishStartingEngine();
+                        if (Vector3.Distance(cv.Veh.transform.position, cv.Target.transform.position) > 150f)
+                        {
+                            cv.Veh.Kill();
+                            kv.Value.Cars.RemoveAt(cIdx);
+                            continue;
+                        }
+                        if (cv.FleeDir.sqrMagnitude > 0.001f)
+                        {
+                            Quaternion desiredRotation = Quaternion.LookRotation(cv.FleeDir);
+                            if (rb != null) rb.MoveRotation(Quaternion.Slerp(rb.rotation, desiredRotation, 0.12f));
+                            if (rb != null) rb.velocity = new Vector3(cv.FleeDir.x * 16f, rb.velocity.y, cv.FleeDir.z * 16f);
+                        }
+                    }
+                    else if (cv.State == 4)
+                    {
+                        if (cv.Route == null)
+                        {
+                            if (cv.StateTimer > 0f) { cv.StateTimer -= 0.25f; continue; }
+                            if (!TryBuildVehicleRoute(cv))
+                            {
+                                // Never abandon the road route and never despawn on an arbitrary road.
+                                cv.StateTimer = 5f;
+                                Puts("[BerriesWanted v37] Маршрут до РТ пока не найден; машина остаётся на месте и повторит поиск.");
+                                continue;
+                            }
+                            Puts($"[BerriesWanted v37] Маршрут машины построен: {cv.Route.Count} точек -> {cv.RouteDestination}.");
+                        }
+                        (cv.Veh as ModularCar)?.engineController?.FinishStartingEngine();
+                        while (cv.RouteIndex < cv.Route.Count - 1 &&
+                               Vector3.Distance(cv.Veh.transform.position, cv.Route[cv.RouteIndex]) < 4.5f) cv.RouteIndex++;
+                        Vector3 waypoint = cv.Route[Mathf.Clamp(cv.RouteIndex, 0, cv.Route.Count - 1)];
+                        Vector3 dir = waypoint - cv.Veh.transform.position; dir.y = 0f;
+                        float distance = dir.magnitude;
+                        if (cv.RouteIndex >= cv.Route.Count - 1 && distance < 13f)
+                        {
+                            cv.State = 5;
+                            cv.StateTimer = 8f;
+                            if (rb != null) rb.velocity = Vector3.zero;
+                            Puts($"[BerriesWanted v37] Машина прибыла к {cv.RouteDestination}; парковка.");
+                            continue;
+                        }
+                        if (distance > 0.1f)
+                        {
+                            dir /= distance;
+                            Quaternion desiredRotation = Quaternion.LookRotation(dir);
+                            if (rb != null) rb.MoveRotation(Quaternion.Slerp(rb.rotation, desiredRotation, 0.055f));
+                            float speed = cv.RouteIndex < cv.Route.Count - 1 && distance < 18f ? 7.5f : 10.5f;
+                            if (rb != null) rb.velocity = new Vector3(dir.x * speed, rb.velocity.y, dir.z * speed);
+                        }
+                    }
+                    else if (cv.State == 5)
+                    {
+                        if (rb != null) rb.velocity = Vector3.Lerp(rb.velocity, new Vector3(0f, rb.velocity.y, 0f), 0.35f);
+                        cv.StateTimer -= 0.25f;
+                        if (cv.StateTimer <= 0f)
+                        {
+                            cv.Veh.Kill();
+                            kv.Value.Cars.RemoveAt(cIdx);
+                        }
+                    }
+                }
+            }
+        }
+
+        private long RoadCellKey(int x, int z) { return ((long)x << 32) ^ (uint)z; }
+        private void AddRoadLink(int a, int b)
+        {
+            if (a == b) return;
+            if (!_roadNodes[a].Links.Contains(b)) _roadNodes[a].Links.Add(b);
+            if (!_roadNodes[b].Links.Contains(a)) _roadNodes[b].Links.Add(a);
+        }
+        private void BuildRoadGraph()
+        {
+            _roadNodes.Clear();
+            _roadGraphReady = false;
+            try
+            {
+                if (TerrainMeta.Path == null || TerrainMeta.Path.Roads == null) { PrintWarning("[BerriesWanted v37] TerrainMeta.Path/Roads ещё не готовы."); return; }
+                int roadId = 0;
+                foreach (var road in TerrainMeta.Path.Roads)
+                {
+                    var spline = road == null ? null : road.Path;
+                    if (spline == null || spline.Points == null || spline.Points.Length < 2) { roadId++; continue; }
+                    Vector3[] points = spline.Points;
+                    int min = Mathf.Clamp(spline.MinIndex, 0, points.Length - 1);
+                    int max = Mathf.Clamp(spline.MaxIndex, min, points.Length - 1);
+                    int first = _roadNodes.Count;
+                    for (int i = min; i <= max; i++)
+                    {
+                        if (i > min && Vector3.Distance(points[i], points[i - 1]) < 0.5f) continue;
+                        _roadNodes.Add(new RoadNode { Pos = points[i], Road = roadId });
+                    }
+                    int count = _roadNodes.Count - first;
+                    for (int i = 0; i < count - 1; i++) AddRoadLink(first + i, first + i + 1);
+                    if (spline.Circular && count > 2) AddRoadLink(first, first + count - 1);
+                    roadId++;
+                }
+
+                const float cellSize = 20f;
+                var cells = new Dictionary<long, List<int>>();
+                for (int i = 0; i < _roadNodes.Count; i++)
+                {
+                    int cx = Mathf.FloorToInt(_roadNodes[i].Pos.x / cellSize);
+                    int cz = Mathf.FloorToInt(_roadNodes[i].Pos.z / cellSize);
+                    long key = RoadCellKey(cx, cz);
+                    if (!cells.ContainsKey(key)) cells[key] = new List<int>();
+                    cells[key].Add(i);
+                }
+                const float joinDistance = 8f;
+                float joinSqr = joinDistance * joinDistance;
+                for (int i = 0; i < _roadNodes.Count; i++)
+                {
+                    Vector3 p = _roadNodes[i].Pos;
+                    int cx = Mathf.FloorToInt(p.x / cellSize);
+                    int cz = Mathf.FloorToInt(p.z / cellSize);
+                    for (int x = cx - 1; x <= cx + 1; x++)
+                    for (int z = cz - 1; z <= cz + 1; z++)
+                    {
+                        List<int> bucket;
+                        if (!cells.TryGetValue(RoadCellKey(x, z), out bucket)) continue;
+                        for (int j = 0; j < bucket.Count; j++)
+                        {
+                            int other = bucket[j];
+                            if (other <= i || _roadNodes[other].Road == _roadNodes[i].Road) continue;
+                            if ((p - _roadNodes[other].Pos).sqrMagnitude <= joinSqr) AddRoadLink(i, other);
+                        }
+                    }
+                }
+                _roadGraphReady = _roadNodes.Count > 0;
+                Puts($"[BerriesWanted v37] Дорожный граф готов: дорог={roadId}, узлов={_roadNodes.Count}, готовность={_roadGraphReady}.");
+            }
+            catch (Exception ex) { PrintError("[BerriesWanted v37] Ошибка построения дорожного графа: " + ex); }
+        }
+        private int FindNearestRoadNode(Vector3 pos, float maxDistance)
+        {
+            int best = -1;
+            float bestSqr = maxDistance * maxDistance;
+            for (int i = 0; i < _roadNodes.Count; i++)
+            {
+                float sqr = (_roadNodes[i].Pos - pos).sqrMagnitude;
+                if (sqr < bestSqr) { bestSqr = sqr; best = i; }
+            }
+            return best;
+        }
+        private bool TryBuildVehicleRoute(ChaseVeh cv)
+        {
+            if (!_roadGraphReady || cv == null || cv.Veh == null) return false;
+            int start = FindNearestRoadNode(cv.Veh.transform.position, 100f);
+            if (start < 0) return false;
+            int n = _roadNodes.Count;
+            float[] dist = new float[n];
+            int[] previous = new int[n];
+            for (int i = 0; i < n; i++) { dist[i] = float.PositiveInfinity; previous[i] = -1; }
+            var queue = new SortedSet<RouteQueue>();
+            int serial = 0;
+            dist[start] = 0f;
+            queue.Add(new RouteQueue { Node = start, Distance = 0f, Serial = serial++ });
+            while (queue.Count > 0)
+            {
+                RouteQueue item = queue.Min;
+                queue.Remove(item);
+                if (item.Distance > dist[item.Node] + 0.01f) continue;
+                List<int> links = _roadNodes[item.Node].Links;
+                for (int i = 0; i < links.Count; i++)
+                {
+                    int next = links[i];
+                    float alt = dist[item.Node] + Vector3.Distance(_roadNodes[item.Node].Pos, _roadNodes[next].Pos);
+                    if (alt + 0.01f >= dist[next]) continue;
+                    dist[next] = alt;
+                    previous[next] = item.Node;
+                    queue.Add(new RouteQueue { Node = next, Distance = alt, Serial = serial++ });
+                }
+            }
+
+            MonumentInfo[] monuments = UnityEngine.Object.FindObjectsOfType<MonumentInfo>();
+            int bestNode = -1;
+            float bestCost = float.PositiveInfinity;
+            string bestName = "ближайший доступный РТ";
+            for (int i = 0; monuments != null && i < monuments.Length; i++)
+            {
+                MonumentInfo monument = monuments[i];
+                if (monument == null || monument.transform.position.y < -2f) continue;
+                string name = monument.name.ToLowerInvariant();
+                if (name.Contains("oilrig") || name.Contains("offshore") || name.Contains("underwater") || name.Contains("cargo") || name.Contains("ferry")) continue;
+                int node = FindNearestRoadNode(monument.transform.position, 95f);
+                if (node < 0 || float.IsInfinity(dist[node])) continue;
+                float access = Vector3.Distance(monument.transform.position, _roadNodes[node].Pos);
+                float cost = dist[node] + access;
+                if (cost < bestCost) { bestCost = cost; bestNode = node; bestName = monument.name; }
+            }
+            if (bestNode < 0) return false;
+            var reverse = new List<Vector3>();
+            int cursor = bestNode;
+            int guard = 0;
+            while (cursor >= 0 && guard++ <= n)
+            {
+                reverse.Add(_roadNodes[cursor].Pos);
+                if (cursor == start) break;
+                cursor = previous[cursor];
+            }
+            if (reverse.Count < 2 || cursor != start) return false;
+            reverse.Reverse();
+            cv.Route = reverse;
+            cv.RouteIndex = reverse.Count > 1 ? 1 : 0;
+            cv.RouteDestination = bestName;
+            return true;
+        }
+        private void MoveAndShootSci()
+        {
+            foreach (var kv in _st)
+            {
+                var target = BasePlayer.FindByID(kv.Key);
+                if (target == null || !target.IsConnected || kv.Value.Stars == 0) continue;
+                foreach (var ent in kv.Value.Squad)
+                {
+                    var npc = ent as HumanNPC;
+                    if (npc == null || npc.IsDestroyed || npc.IsDead() || npc.HasParent()) continue;
+                    // Preserve the original scientist prefab AI. We only refresh its target memory;
+                    // movement, aiming, firing and animations remain under the game's NPC brain.
+                    if (npc.Brain?.Events?.Memory != null)
+                        npc.Brain.Events.Memory.Entity.Set(target, 0);
+                }
+            }
+        }
+        private float GetZoneMeters(int stars) { return 90f + stars * 35f; }
+        private void SetSearchZone(Vector3 pos, WantedState s)
+        {
+            s.SearchPos = pos;
+            float meters = GetZoneMeters(s.Stars);
+            float worldScale = Mathf.Max(1f, World.Size / 1000f);
+            float mapRadiusFor75m = (Mathf.Sqrt(100f / 6f) * 0.5f) / worldScale;
+            float mapRad = Mathf.Clamp(mapRadiusFor75m * (meters / 75f), 0.01f, 5f);
+            if (s.Zone == null || s.Zone.IsDestroyed) { s.Zone = GameManager.server.CreateEntity("assets/prefabs/tools/map/genericradiusmarker.prefab", s.SearchPos, Quaternion.identity) as MapMarkerGenericRadius; if (s.Zone != null) { s.Zone.alpha = 0.55f; s.Zone.color1 = Color.red; s.Zone.color2 = Color.black; s.Zone.radius = mapRad; s.Zone.Spawn(); } }
+            if (s.Zone != null) { s.Zone.radius = mapRad; s.Zone.transform.position = s.SearchPos; s.Zone.SendUpdate(); }
+        }
+        private void OnEntityDeath(BaseCombatEntity e, HitInfo info)
+        {
+            if (e == null) return;
+            if (e is BaseVehicle) Effect.server.Run("assets/prefabs/ammo/rocket/rocket_explosion.prefab", e.transform.position + Vector3.up);
+            if (info == null) return; var p = info.InitiatorPlayer; if (p == null || !p.userID.IsSteamId()) return; var s = GetSt(p.userID);
+            if (e is PatrolHelicopter || e is CH47Helicopter)
+            {
+                s.Kills += 5;
+                ApplyKillWanted(p, s);
+                return;
+            }
+            if (e is NPCPlayer || e is BaseNpc)
+            {
+                s.Kills++;
+                ApplyKillWanted(p, s);
+            }
+        }
+        private void ApplyKillWanted(BasePlayer p, WantedState s)
+        {
+            int nextStars = s.Kills >= 40 ? 6
+                : s.Kills >= 25 ? 5
+                : s.Kills >= 15 ? 4
+                : s.Kills >= 7 ? 3
+                : s.Kills >= 3 ? 2
+                : s.Kills >= 1 ? 1 : 0;
+
+            if (nextStars <= s.Stars) return;
+
+            string status = nextStars == 6 ? "ВОЕННОЕ ПОЛОЖЕНИЕ НА ОСТРОВЕ"
+                : nextStars == 5 ? "ПОЛНЫЙ БЕСПРЕДЕЛ"
+                : nextStars == 4 ? "СПЕЦИАЛЬНАЯ ОПЕРАЦИЯ"
+                : nextStars == 3 ? "СЕРИЯ НАРУШЕНИЙ"
+                : nextStars == 2 ? "УБИЙСТВО ОХРАНЫ"
+                : "НАПАДЕНИЕ";
+
+            SetStars(p, nextStars, status);
+        }
+
+        private void TickWanted()
+        {
+            foreach (var p in BasePlayer.activePlayerList)
+            {
+                var s = GetSt(p.userID); if (s.Stars == 0) continue;
+                float now = Time.realtimeSinceStartup;
+                float escapeRadius = GetZoneMeters(s.Stars);
+                float dist = Vector3.Distance(new Vector3(p.transform.position.x, 0f, p.transform.position.z), new Vector3(s.SearchPos.x, 0f, s.SearchPos.z));
+                bool inBase = p.GetBuildingPrivilege() != null && p.GetBuildingPrivilege().IsAuthed(p);
+                if (dist > escapeRadius || inBase)
+                {
+                    s.HideTimer += 1f; float need = inBase ? 12f : 16f;
+                    DrawStars(p, s.Stars, inBase ? "УКРЫТИЕ В БАЗЕ..." : $"ВНЕ ЗОНЫ ({Mathf.RoundToInt(dist)}/{Mathf.RoundToInt(escapeRadius)}м)", s.HideTimer / need);
+                    if (s.HideTimer >= need) { s.Stars--; s.HideTimer = 0f; if (s.Stars == 0) { s.Kills = 0; ClearAll(s); DestroyWantedUI(p); SendReply(p, "<color=#FF2A42>[Berries Wanted]</color> Розыск снят!"); } else { SetSearchZone(s.SearchPos, s); DrawStars(p, s.Stars, "ПОГОНЯ ОСЛАБЕВАЕТ...", 0f); } }
+                }
+                else
+                {
+                    s.HideTimer = 0f;
+                    SetSearchZone(Vector3.Lerp(s.SearchPos, p.transform.position, 0.55f), s); DrawStars(p, s.Stars, $"В ЗОНЕ ПОИСКА ({Mathf.RoundToInt(dist)}/{Mathf.RoundToInt(escapeRadius)}м)", 0f);
+                    if (now >= s.NextWave) { s.NextWave = now + 8f; SpawnAllTiers(p, s, true); }
+                }
+            }
+        }
+        private void SetStars(BasePlayer p, int stars, string reason) { if (p == null || _disabled.Contains(p.userID)) return;
+            var s = GetSt(p.userID); s.Stars = Mathf.Clamp(stars, 1, 6); s.HideTimer = 0f; s.NextWave = Time.realtimeSinceStartup + 8f;
+            SetSearchZone(p.transform.position, s);
+            DrawStars(p, s.Stars, reason, 0f);
+            SendReply(p, $"<color=#FF2A42>[РОЗЫСК {s.Stars}★]</color> {reason}!");
+            SpawnAllTiers(p, s, false);
+        }
+        private bool HasActiveSquadEntity<T>(WantedState s) where T : BaseEntity
+        {
+            for (int i = 0; i < s.Squad.Count; i++)
+            {
+                var entity = s.Squad[i];
+                if (entity is T && !entity.IsDestroyed) return true;
+            }
+            return false;
+        }
+
+        private void SpawnAllTiers(BasePlayer p, WantedState s, bool wave)
+        {
+            s.Squad.RemoveAll(x => x == null || x.IsDestroyed);
+            if (s.Squad.Count >= 64) return;
+
+            int firstTier = wave ? s.Stars : 1;
+            int lastTier = s.Stars;
+            for (int lvl = firstTier; lvl <= lastTier; lvl++)
+            {
+                if (s.Squad.Count >= 64) break;
+                Vector3 dir = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward;
+                Vector3 farPos = GetGroundPos(p.transform.position + dir * UnityEngine.Random.Range(260f, 320f));
+                Vector3 nearPos = GetGroundPos(p.transform.position + dir * UnityEngine.Random.Range(250f, 270f));
+
+                if (lvl == 1) SpawnSci(s, nearPos, 100f, 1, false);
+                else if (lvl == 2) SpawnCar(s, p, farPos, 2);
+                else if (lvl == 3) SpawnCar(s, p, farPos, 3);
+                else if (lvl == 4)
+                {
+                    SpawnCar(s, p, farPos, 4);
+                    // Arctic patrol scientists reinforce only the tier-4 special squad.
+                    if (UnityEngine.Random.Range(0f, 1f) < 0.35f && s.Squad.Count < 64)
+                    {
+                        Vector3 arcticPos = GetGroundPos(p.transform.position + Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward * UnityEngine.Random.Range(250f, 280f));
+                        var arctic = GameManager.server.CreateEntity(ArcticScientistPrefab, arcticPos, Quaternion.identity) as HumanNPC;
+                        if (arctic != null)
+                        {
+                            arctic.Spawn();
+                            arctic.InitializeHealth(150f, 150f);
+                            ApplyScientistSuit(arctic, "hazmatsuit_scientist_arctic", "ARCTIC");
+                            s.Squad.Add(arctic);
+                        }
+                    }
+                }
+                else if (lvl == 5)
+                {
+                    // Five stars means the light patrol helicopter only. No extra ground vehicle.
+                    if (!HasActiveSquadEntity<PatrolHelicopter>(s))
+                    {
+                        Vector3 sky = p.transform.position + new Vector3(0f, 36f, 0f);
+                        var h = GameManager.server.CreateEntity("assets/prefabs/npc/patrol helicopter/patrolhelicopter.prefab", sky, Quaternion.identity) as PatrolHelicopter;
+                        if (h != null) { h.Spawn(); h.InitializeHealth(1800f, 1800f); h.SendNetworkUpdateImmediate(); s.Squad.Add(h); }
+                    }
+                }
+                else if (lvl == 6)
+                {
+                    if (!HasActiveSquadEntity<BradleyAPC>(s))
+                    {
+                        var br = GameManager.server.CreateEntity("assets/prefabs/npc/m2bradley/bradleyapc.prefab", farPos + Vector3.up * 0.5f, Quaternion.identity) as BradleyAPC;
+                        if (br != null) { br.Spawn(); br.InitializeHealth(1000f, 1000f); s.Squad.Add(br); }
+                    }
+                    SpawnCar(s, p, farPos, 6);
+                }
+            }
+        }
+        private void DressSci(HumanNPC npc, int tier, bool isDriver)
+        {
+            // Preserve native prefab equipment unless a dedicated scientist suit is assigned below.
+        }
+        private void ApplyScientistSuit(HumanNPC npc, string shortname, string label)
+        {
+            timer.Once(0.5f, () =>
+            {
+                if (npc == null || npc.IsDestroyed || npc.inventory == null || npc.inventory.containerWear == null) return;
+                Item suit = ItemManager.CreateByName(shortname, 1);
+                if (suit == null)
+                {
+                    Puts($"[BerriesWanted v37] Не удалось создать костюм {shortname} для {label}.");
+                    return;
+                }
+                npc.inventory.containerWear.Clear();
+                if (!suit.MoveToContainer(npc.inventory.containerWear))
+                {
+                    suit.Remove();
+                    Puts($"[BerriesWanted v37] Не удалось надеть костюм {shortname} на {label}.");
+                    return;
+                }
+                npc.SendNetworkUpdateImmediate();
+                Puts($"[BerriesWanted v37] Костюм назначен: {label} | {shortname}.");
+            });
+        }
+        private void EquipCar(BaseVehicle veh, int tier)
+        {
+            if (veh == null || veh.IsDestroyed) return;
+            var fuelSys = veh.GetFuelSystem() as EntityFuelSystem;
+            if (fuelSys != null) { var fCont = fuelSys.GetFuelContainer(); if (fCont != null && fCont.inventory != null) { fCont.inventory.Clear(); var f = ItemManager.CreateByName("lowgradefuel", 100); if (f != null) f.MoveToContainer(fCont.inventory); } }
+            var car = veh as ModularCar; if (car == null) return;
+            var eng = car.GetComponentInChildren<VehicleModuleEngine>();
+            var st = eng?.GetContainer();
+            if (st != null && st.inventory != null)
+            {
+                st.inventory.Clear();
+                string lvl = (tier == 5 || tier == 6) ? "3" : "2";
+                string[] parts = { "carburetor" + lvl, "crankshaft" + lvl, "sparkplug" + lvl, "piston" + lvl, "valve" + lvl };
+                for (int i = 0; i != parts.Length; i++)
+                {
+                    int amt = parts[i].StartsWith("sparkplug") ? 2 : 1;
+                    var it = ItemManager.CreateByName(parts[i], amt);
+                    if (it != null && !it.MoveToContainer(st.inventory, i)) it.MoveToContainer(st.inventory);
+                }
+                car.engineController?.FinishStartingEngine();
+            }
+        }
+        private void SpawnCar(WantedState s, BasePlayer target, Vector3 pos, int tier)
+        {
+            if (tier == 5) return;
+            BaseVehicle veh = null;
+            if (tier == 2)
+            {
+                veh = GameManager.server.CreateEntity("assets/content/vehicles/bikes/motorbike_sidecar.prefab", pos, Quaternion.identity) as BaseVehicle;
+                if (veh != null) veh.Spawn();
+            }
+            else
+            {
+                var car = GameManager.server.CreateEntity("assets/content/vehicles/modularcar/car_chassis_3module.entity.prefab", pos, Quaternion.identity) as ModularCar;
+                if (car != null)
+                {
+                    car.Spawn();
+                    if (tier == 3)
+                    {
+                        var cockpit = ItemManager.CreateByName("vehicle.1mod.cockpit.with.engine");
+                        var passengers = ItemManager.CreateByName("vehicle.2mod.passengers");
+                        if (cockpit != null) car.TryAddModule(cockpit, 0);
+                        if (passengers != null) car.TryAddModule(passengers, 1);
+                    }
+                    else if (tier == 4)
+                    {
+                        var cockpit = ItemManager.CreateByName("vehicle.1mod.cockpit.with.engine");
+                        var camper = ItemManager.CreateByName("vehicle.2mod.passengers");
+                        if (cockpit != null) car.TryAddModule(cockpit, 0);
+                        if (camper != null) car.TryAddModule(camper, 1);
+                    }
+                    else if (tier == 6)
+                    {
+                        var cockpit = ItemManager.CreateByName("vehicle.1mod.cockpit.armored");
+                        var engine = ItemManager.CreateByName("vehicle.1mod.engine");
+                        var passengers = ItemManager.CreateByName("vehicle.1mod.passengers.armored");
+                        // Required chassis order: engine at the front, armored cockpit in the middle,
+                        // armored passenger module at the rear.
+                        if (engine != null) car.TryAddModule(engine, 0);
+                        if (cockpit != null) car.TryAddModule(cockpit, 1);
+                        if (passengers != null) car.TryAddModule(passengers, 2);
+                    }
+                    veh = car;
+                }
+            }
+            if (veh == null) return;
+            s.Squad.Add(veh);
+            var cv = new ChaseVeh { Veh = veh, Target = target, Tier = tier, State = 0 };
+            string pref = tier == 6 ? _heavySci : (tier == 4 ? _rigSci : _roadSci);
+
+            timer.Once(1.5f, () =>
+            {
+                if (veh == null || veh.IsDestroyed) return;
+                EquipCar(veh, tier);
+                var mountPoints = veh.GetComponentsInChildren<BaseMountable>();
+                if (mountPoints == null || mountPoints.Length == 0)
+                {
+                    Puts("[BerriesWanted v37] У машины нет нативных посадочных мест; экипаж не создаётся.");
+                    return;
+                }
+                int wantedCrew = tier == 2 ? 1 : 4;
+                int spawnedCrew = 0;
+                for (int i = 0; i < mountPoints.Length && spawnedCrew < wantedCrew; i++)
+                {
+                    var mount = mountPoints[i];
+                    if (mount == null || mount.IsDestroyed || mount.GetMounted() != null) continue;
+                    string actualPrefab = pref;
+                    if (tier == 6)
+                    {
+                        switch (spawnedCrew % 4)
+                        {
+                            case 0: actualPrefab = RoadScientistPrefab; break;
+                            case 1: actualPrefab = OilRigScientistPrefab; break;
+                            case 2: actualPrefab = ArcticScientistPrefab; break;
+                            default: actualPrefab = HeavyScientistPrefab; break;
+                        }
+                    }
+                    Vector3 seatSpawn = mount.transform.position + Vector3.up * 0.15f;
+                    var bot = GameManager.server.CreateEntity(actualPrefab, seatSpawn, mount.transform.rotation) as HumanNPC;
+                    if (bot == null) continue;
+                    bot.Spawn();
+                    float hp = tier == 6 ? 300f : (tier == 4 ? 150f : 120f);
+                    bot.InitializeHealth(hp, hp);
+                    DressSci(bot, tier, spawnedCrew == 0);
+                    if (actualPrefab == OilRigScientistPrefab)
+                        ApplyScientistSuit(bot, "hazmatsuit_scientist_naval", "NAVAL");
+                    else if (actualPrefab == ArcticScientistPrefab)
+                        ApplyScientistSuit(bot, "hazmatsuit_scientist_arctic", "ARCTIC");
+                    mount.MountPlayer(bot);
+                    if (bot.GetMounted() == mount)
+                    {
+                        var nav = bot.GetComponent<BaseNavigator>();
+                        if (nav != null) { nav.CanUseNavMesh = false; nav.enabled = false; }
+                        if (bot.Brain != null) bot.Brain.enabled = false;
+                        bot.SendNetworkUpdateImmediate();
+                        cv.Crew.Add(bot);
+                        s.Squad.Add(bot);
+                        spawnedCrew++;
+                    }
+                    else
+                    {
+                        // No fake parenting, no transform offsets: failed native mount means no NPC.
+                        bot.Kill();
+                        Puts("[BerriesWanted v37] Нативная посадка не удалась; NPC удалён без SetParent.");
+                    }
+                }
+                Puts($"[BerriesWanted v37] Нативная посадка экипажа: {spawnedCrew}/{wantedCrew}.");
+            });
+            s.Cars.Add(cv);
+        }
+        private void SpawnSci(WantedState s, Vector3 pos, float hp, int tier, bool isDriver)
+        {
+            pos = GetGroundPos(pos); string pref = tier == 6 ? _heavySci : (tier == 4 ? _rigSci : _roadSci);
+            var npc = GameManager.server.CreateEntity(pref, pos, Quaternion.identity) as HumanNPC;
+            if (npc != null) { npc.Spawn(); npc.InitializeHealth(hp, hp); DressSci(npc, tier, isDriver); s.Squad.Add(npc); }
+        }
+        private void OnEntityTakeDamage(BaseCombatEntity e, HitInfo info) { if (e is BasePlayer && (e as BasePlayer).userID.IsSteamId() && info?.Initiator is PatrolHelicopter && GetSt((e as BasePlayer).userID).Stars >= 5) info.damageTypes.ScaleAll(0.45f); }
+    }
+}
+
+
+
