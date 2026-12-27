@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta3")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta4")]
     public class BerriesWanted : RustPlugin
     {
         private const string WantedUI = "Berries_Wanted_UI";
@@ -153,8 +153,14 @@ namespace Oxide.Plugins
                             if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
                             continue;
                         }
+                        // Every vehicle must have its intended native driver mounted before scripted movement starts.
+                        if (cv.Driver == null || cv.Driver.IsDestroyed || cv.Driver.IsDead() || cv.Driver.GetMounted() == null)
+                        {
+                            if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                            continue;
+                        }
                         var chaseCar = cv.Veh as ModularCar;
-                        if (chaseCar != null && (cv.Driver == null || cv.Driver.IsDestroyed || cv.Driver.IsDead() || chaseCar.GetDriver() != cv.Driver))
+                        if (chaseCar != null && chaseCar.GetDriver() != cv.Driver)
                         {
                             if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
                             continue;
@@ -953,33 +959,29 @@ namespace Oxide.Plugins
         private List<WantedCrewSeat> GetWantedCrewSeats(BaseVehicle vehicle, int wantedCrew)
         {
             var result = new List<WantedCrewSeat>();
-            var modularCar = vehicle as ModularCar;
-            if (modularCar != null)
+            if (vehicle == null || vehicle.IsDestroyed) return result;
+
+            // allMountPoints includes seats contributed by attached vehicle modules.
+            // mountPoints alone can be empty/incomplete for modular cars and bikes with child seats.
+            var points = vehicle.allMountPoints;
+            if (points == null) return result;
+
+            var drivers = new List<WantedCrewSeat>();
+            var passengers = new List<WantedCrewSeat>();
+            foreach (var point in points)
             {
-                // Use native seat metadata. The real driver point is always selected before passenger seats.
-                foreach (var point in modularCar.mountPoints)
-                {
-                    if (point.mountable == null || point.mountable.IsDestroyed || !point.isDriver) continue;
-                    result.Add(new WantedCrewSeat { Mount = point.mountable, IsDriver = true });
-                    break;
-                }
-                foreach (var point in modularCar.mountPoints)
-                {
-                    if (result.Count >= wantedCrew) break;
-                    if (point.mountable == null || point.mountable.IsDestroyed || point.isDriver) continue;
-                    if (result.Exists(x => x.Mount == point.mountable)) continue;
-                    result.Add(new WantedCrewSeat { Mount = point.mountable, IsDriver = false });
-                }
+                if (point == null || point.mountable == null || point.mountable.IsDestroyed) continue;
+                var entry = new WantedCrewSeat { Mount = point.mountable, IsDriver = point.isDriver };
+                if (point.isDriver) drivers.Add(entry);
+                else passengers.Add(entry);
             }
-            else
+
+            // Exactly one native driver seat must be selected first.
+            if (drivers.Count > 0) result.Add(drivers[0]);
+            for (int i = 0; i < passengers.Count && result.Count < wantedCrew; i++)
             {
-                var mounts = vehicle.GetComponentsInChildren<BaseMountable>();
-                for (int i = 0; mounts != null && i < mounts.Length && result.Count < wantedCrew; i++)
-                {
-                    var mount = mounts[i];
-                    if (mount == null || mount.IsDestroyed || result.Exists(x => x.Mount == mount)) continue;
-                    result.Add(new WantedCrewSeat { Mount = mount, IsDriver = false });
-                }
+                if (result.Exists(x => x.Mount == passengers[i].Mount)) continue;
+                result.Add(passengers[i]);
             }
             return result;
         }
@@ -1049,10 +1051,10 @@ namespace Oxide.Plugins
         {
             if (cv == null || cv.MountingComplete || cv.PendingMounts > 0) return;
 
-            bool driverVerified = true;
+            bool driverVerified = cv.Driver != null && !cv.Driver.IsDestroyed && !cv.Driver.IsDead() && cv.Driver.GetMounted() != null;
             var modularCar = cv.Veh as ModularCar;
             if (modularCar != null)
-                driverVerified = cv.Driver != null && !cv.Driver.IsDestroyed && !cv.Driver.IsDead() && modularCar.GetDriver() == cv.Driver;
+                driverVerified = driverVerified && modularCar.GetDriver() == cv.Driver;
 
             if (cv.MountSuccesses != cv.WantedCrew || !driverVerified)
             {
@@ -1142,9 +1144,22 @@ namespace Oxide.Plugins
                 int wantedCrew = tier == 2 ? 1 : 4;
                 cv.WantedCrew = wantedCrew;
                 var selectedSeats = GetWantedCrewSeats(veh, wantedCrew);
+                var allSeatPoints = veh.allMountPoints;
+                int totalSeatPoints = allSeatPoints == null ? 0 : allSeatPoints.Count;
+                var childMounts = veh.GetComponentsInChildren<BaseMountable>();
+                int childMountCount = childMounts == null ? 0 : childMounts.Length;
+                Puts($"[BerriesWanted v39.1][SEAT_SCAN] tier={tier} vehicle={veh.ShortPrefabName} allMountPoints={totalSeatPoints} childMountables={childMountCount} selected={selectedSeats.Count}/{wantedCrew}");
                 if (selectedSeats.Count < wantedCrew)
                 {
-                    Puts($"[BerriesWanted v39.1][SEAT_LAYOUT_FAILED] tier={tier} seatsFound={selectedSeats.Count}/{wantedCrew}; vehicle removed instead of driving with an incomplete crew.");
+                    if (allSeatPoints != null)
+                    {
+                        foreach (var point in allSeatPoints)
+                        {
+                            if (point == null || point.mountable == null) continue;
+                            Puts($"[BerriesWanted v39.1][SEAT_POINT] tier={tier} name={point.mountable.ShortPrefabName} driver={point.isDriver} id={(point.mountable.net == null ? "?" : point.mountable.net.ID.ToString())}");
+                        }
+                    }
+                    Puts($"[BerriesWanted v39.1][SEAT_LAYOUT_FAILED] tier={tier} seatsFound={selectedSeats.Count}/{wantedCrew} allMountPoints={totalSeatPoints} childMountables={childMountCount}; vehicle removed instead of driving with an incomplete crew.");
                     s.Squad.Remove(veh);
                     veh.Kill();
                     return;
