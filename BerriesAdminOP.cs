@@ -173,7 +173,7 @@ namespace Oxide.Plugins
             var p = arg.Player();
             int tab;
             if (p == null || p.userID != 76561199705997204 || arg.Args == null ||
-                arg.Args.Length != 1 || !int.TryParse(arg.Args[0], out tab) || tab < 0 || tab >= 12)
+                arg.Args.Length != 1 || !int.TryParse(arg.Args[0], out tab) || tab < 0 || tab >= 13)
                 return;
 
             _tab[p.userID] = tab;
@@ -379,7 +379,7 @@ namespace Oxide.Plugins
             int tab, btn;
             if (p == null || p.userID != 76561199705997204 || arg.Args == null ||
                 arg.Args.Length != 2 || !int.TryParse(arg.Args[0], out tab) ||
-                !int.TryParse(arg.Args[1], out btn) || tab < 0 || tab >= 13 ||
+                !int.TryParse(arg.Args[1], out btn) || tab < 0 || tab >= 12 ||
                 btn < 0 || btn >= 18)
                 return;
 
