@@ -692,7 +692,7 @@ namespace Oxide.Plugins
             {
                 brain.Events.Memory.Entity.Set(target, 0);
                 if (nav != null && Vector3.Distance(bot.transform.position, target.transform.position) > 10f)
-                    nav.SetDestination(target.transform.position);
+                    nav.SetDestination(target.transform.position, BaseNavigator.NavigationSpeed.Fast);
             }
 
             if (cv != null) cv.PendingDismounts.Remove(bot);
@@ -763,7 +763,7 @@ namespace Oxide.Plugins
                         nav.CanUseNavMesh = true;
                         // Keep the NPC moving toward the active wanted target; native prefab AI still controls its own combat decisions.
                         if (GetHorizontalDistance(npc.transform.position, target.transform.position) > 10f)
-                            nav.SetDestination(target.transform.position);
+                            nav.SetDestination(target.transform.position, BaseNavigator.NavigationSpeed.Fast);
                     }
                 }
             }
