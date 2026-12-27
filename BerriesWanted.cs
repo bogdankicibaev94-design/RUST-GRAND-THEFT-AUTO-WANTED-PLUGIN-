@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.0.0")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta1")]
     public class BerriesWanted : RustPlugin
     {
         private const string WantedUI = "Berries_Wanted_UI";
@@ -16,7 +16,7 @@ namespace Oxide.Plugins
         private string _roadSci = RoadScientistPrefab;
         private string _rigSci = OilRigScientistPrefab;
         private string _heavySci = HeavyScientistPrefab;
-        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public bool ChaseFinalApproach; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; }
+        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public bool ChaseFinalApproach; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; public int PendingMounts; public int MountSuccesses; public int MountFailures; public int WantedCrew; }
         private class RoadNode { public Vector3 Pos; public int Road; public List<int> Links = new List<int>(); }
         private class RouteQueue : IComparable<RouteQueue> { public int Node; public float Distance; public int Serial; public int CompareTo(RouteQueue other) { int c = Distance.CompareTo(other.Distance); return c != 0 ? c : Serial.CompareTo(other.Serial); } }
         private readonly List<RoadNode> _roadNodes = new List<RoadNode>();
@@ -251,12 +251,8 @@ namespace Oxide.Plugins
 
                             var currentMount = bot.GetMounted();
                             if (currentMount != null) currentMount.DismountPlayer(bot);
-                            if (cv.Target != null && cv.Target.IsConnected && bot.Brain?.Events?.Memory != null)
-                                bot.Brain.Events.Memory.Entity.Set(cv.Target, 0);
-                            var nav = bot.GetComponent<BaseNavigator>();
-                            if (nav != null) { nav.CanUseNavMesh = true; nav.enabled = true; }
-                            if (bot.Brain != null) bot.Brain.enabled = true;
-                            bot.SendNetworkUpdateImmediate();
+                            // Let the native mount release finish before rebuilding the scientist navigator.
+                            timer.Once(0.15f, () => CompleteCrewDismount(bot, cv.Target, 0));
                         }
 
                         cv.Crew.Clear();
@@ -272,7 +268,8 @@ namespace Oxide.Plugins
                         {
                             cv.Driver = null;
                             cv.State = 4;
-                            Puts("[BerriesWanted v39] Экипаж высадился; машина направляется к ближайшему доступному РТ.");
+                            cv.StateTimer = 0.5f;
+                            Puts("[BerriesWanted v39.1] Экипаж высадился; машина направляется к ближайшему доступному РТ после проверки высадки.");
                         }
                     }
                     else if (cv.State == 2)
@@ -590,6 +587,70 @@ namespace Oxide.Plugins
             cv.RouteDestination = bestName;
             return true;
         }
+        private void CompleteCrewDismount(HumanNPC bot, BasePlayer target, int retry)
+        {
+            if (bot == null || bot.IsDestroyed || bot.IsDead()) return;
+
+            var mounted = bot.GetMounted();
+            if (mounted != null)
+            {
+                if (retry < 2)
+                {
+                    mounted.DismountPlayer(bot);
+                    timer.Once(0.15f, () => CompleteCrewDismount(bot, target, retry + 1));
+                    return;
+                }
+
+                Puts($"[BerriesWanted v39.1][DISMOUNT_FAILED] npc={bot.ShortPrefabName} id={(bot.net == null ? "?" : bot.net.ID.ToString())} mount={mounted.ShortPrefabName}; vehicle departure is delayed only by the initial safety window.");
+                return;
+            }
+
+            var brain = bot.Brain;
+            var nav = brain != null ? brain.Navigator : bot.GetComponent<BaseNavigator>();
+
+            if (brain != null)
+            {
+                brain.enabled = true;
+                brain.AllowedToSleep = false;
+                brain.sleeping = false;
+            }
+
+            if (nav != null)
+            {
+                nav.enabled = true;
+                nav.CanUseNavMesh = true;
+
+                var agent = nav.Agent;
+                if (agent != null)
+                {
+                    agent.enabled = true;
+                    agent.autoRepath = true;
+                    nav.Init(bot, agent);
+                }
+            }
+
+            if (target != null && target.IsConnected && brain != null && brain.Events?.Memory != null)
+                brain.Events.Memory.Entity.Set(target, 0);
+
+            bot.SendNetworkUpdateImmediate();
+            LogCrewNavigation(bot, "RESTORED");
+            timer.Once(0.75f, () => LogCrewNavigation(bot, "AFTER_0.75S"));
+        }
+
+        private void LogCrewNavigation(HumanNPC bot, string stage)
+        {
+            if (bot == null || bot.IsDestroyed) return;
+
+            var brain = bot.Brain;
+            var nav = brain != null ? brain.Navigator : bot.GetComponent<BaseNavigator>();
+            var agent = nav == null ? null : nav.Agent;
+            string agentState = agent == null
+                ? "agent=null"
+                : $"agentEnabled={agent.enabled} onMesh={agent.isOnNavMesh} hasPath={agent.hasPath} pending={agent.pathPending} remaining={agent.remainingDistance:0.0} velocity={agent.velocity.magnitude:0.0}";
+
+            Puts($"[BerriesWanted v39.1][NAV_{stage}] id={(bot.net == null ? "?" : bot.net.ID.ToString())} npc={bot.ShortPrefabName} pos={bot.transform.position} mounted={bot.GetMounted() != null} brain={(brain == null ? "null" : brain.enabled.ToString())} nav={(nav == null ? "null" : nav.enabled.ToString())} canUseNavMesh={(nav == null ? "null" : nav.CanUseNavMesh.ToString())} {agentState}");
+        }
+
         private void MoveAndShootSci()
         {
             foreach (var kv in _st)
@@ -799,6 +860,66 @@ namespace Oxide.Plugins
                 car.engineController?.FinishStartingEngine();
             }
         }
+        private void FinishCrewMount(ChaseVeh cv, WantedState state, BaseVehicle veh, BaseMountable mount, HumanNPC bot, int retry)
+        {
+            if (cv == null) return;
+
+            if (bot == null || bot.IsDestroyed || veh == null || veh.IsDestroyed || mount == null || mount.IsDestroyed)
+            {
+                cv.MountFailures++;
+                FinishCrewMountCounter(cv);
+                if (bot != null && !bot.IsDestroyed) bot.Kill();
+                return;
+            }
+
+            var currentMount = bot.GetMounted();
+            if (currentMount == mount)
+            {
+                var nav = bot.Brain != null ? bot.Brain.Navigator : bot.GetComponent<BaseNavigator>();
+                if (nav != null)
+                {
+                    nav.CanUseNavMesh = false;
+                    nav.enabled = false;
+                }
+                if (bot.Brain != null) bot.Brain.enabled = false;
+
+                bot.SendNetworkUpdateImmediate();
+                cv.Crew.Add(bot);
+                state.Squad.Add(bot);
+
+                var modularCar = veh as ModularCar;
+                if (modularCar != null && modularCar.GetDriver() == bot) cv.Driver = bot;
+
+                cv.MountSuccesses++;
+                Puts($"[BerriesWanted v39.1][MOUNT_OK] npc={bot.ShortPrefabName} id={(bot.net == null ? "?" : bot.net.ID.ToString())} seat={mount.ShortPrefabName} seatId={(mount.net == null ? "?" : mount.net.ID.ToString())} driver={(cv.Driver == bot)}");
+                FinishCrewMountCounter(cv);
+                return;
+            }
+
+            var occupant = mount.GetMounted();
+            if (currentMount == null && occupant == null && retry < 3)
+            {
+                mount.MountPlayer(bot);
+                timer.Once(0.15f, () => FinishCrewMount(cv, state, veh, mount, bot, retry + 1));
+                return;
+            }
+
+            cv.MountFailures++;
+            string currentSeat = currentMount == null ? "none" : currentMount.ShortPrefabName;
+            string occupantId = occupant == null || occupant.net == null ? "none" : occupant.net.ID.ToString();
+            Puts($"[BerriesWanted v39.1][MOUNT_FAILED] npc={bot.ShortPrefabName} id={(bot.net == null ? "?" : bot.net.ID.ToString())} seat={mount.ShortPrefabName} seatId={(mount.net == null ? "?" : mount.net.ID.ToString())} occupant={occupantId} npcMountedOn={currentSeat} attempt={retry + 1}; NPC removed, no SetParent fallback.");
+            bot.Kill();
+            FinishCrewMountCounter(cv);
+        }
+
+        private void FinishCrewMountCounter(ChaseVeh cv)
+        {
+            if (cv == null) return;
+            cv.PendingMounts = Mathf.Max(0, cv.PendingMounts - 1);
+            if (cv.PendingMounts == 0)
+                Puts($"[BerriesWanted v39.1] Native crew mount result: {cv.MountSuccesses}/{cv.WantedCrew}; failed={cv.MountFailures}.");
+        }
+
         private void SpawnCar(WantedState s, BasePlayer target, Vector3 pos, int tier)
         {
             if (tier == 5) return;
@@ -868,19 +989,22 @@ namespace Oxide.Plugins
                 var mountPoints = veh.GetComponentsInChildren<BaseMountable>();
                 if (mountPoints == null || mountPoints.Length == 0)
                 {
-                    Puts("[BerriesWanted v39] У машины нет нативных посадочных мест; экипаж не создаётся.");
+                    Puts("[BerriesWanted v39.1] У машины нет нативных посадочных мест; удаляю неуправляемую машину без экипажа.");
+                    s.Squad.Remove(veh);
+                    veh.Kill();
                     return;
                 }
                 int wantedCrew = tier == 2 ? 1 : 4;
-                int spawnedCrew = 0;
-                for (int i = 0; i < mountPoints.Length && spawnedCrew < wantedCrew; i++)
+                cv.WantedCrew = wantedCrew;
+                int attemptedCrew = 0;
+                for (int i = 0; i < mountPoints.Length && attemptedCrew < wantedCrew; i++)
                 {
                     var mount = mountPoints[i];
                     if (mount == null || mount.IsDestroyed || mount.GetMounted() != null) continue;
                     string actualPrefab = pref;
                     if (tier == 6)
                     {
-                        switch (spawnedCrew % 4)
+                        switch (attemptedCrew % 4)
                         {
                             case 0: actualPrefab = RoadScientistPrefab; break;
                             case 1: actualPrefab = OilRigScientistPrefab; break;
@@ -891,35 +1015,24 @@ namespace Oxide.Plugins
                     Vector3 seatSpawn = mount.transform.position + Vector3.up * 0.15f;
                     var bot = GameManager.server.CreateEntity(actualPrefab, seatSpawn, mount.transform.rotation) as HumanNPC;
                     if (bot == null) continue;
+
                     bot.Spawn();
                     float hp = tier == 6 ? 300f : (tier == 4 ? 150f : 120f);
                     bot.InitializeHealth(hp, hp);
-                    DressSci(bot, tier, spawnedCrew == 0);
+                    DressSci(bot, tier, attemptedCrew == 0);
                     if (actualPrefab == OilRigScientistPrefab)
                         ApplyScientistSuit(bot, "hazmatsuit_scientist_naval", "NAVAL");
                     else if (actualPrefab == ArcticScientistPrefab)
                         ApplyScientistSuit(bot, "hazmatsuit_scientist_arctic", "ARCTIC");
-                    mount.MountPlayer(bot);
-                    if (bot.GetMounted() == mount)
-                    {
-                        var nav = bot.GetComponent<BaseNavigator>();
-                        if (nav != null) { nav.CanUseNavMesh = false; nav.enabled = false; }
-                        if (bot.Brain != null) bot.Brain.enabled = false;
-                        bot.SendNetworkUpdateImmediate();
-                        cv.Crew.Add(bot);
-                        s.Squad.Add(bot);
-                        var modularCar = veh as ModularCar;
-                        if (modularCar != null && modularCar.GetDriver() == bot) cv.Driver = bot;
-                        spawnedCrew++;
-                    }
-                    else
-                    {
-                        // No fake parenting, no transform offsets: failed native mount means no NPC.
-                        bot.Kill();
-                        Puts("[BerriesWanted v39] Нативная посадка не удалась; NPC удалён без SetParent.");
-                    }
+
+                    attemptedCrew++;
+                    cv.PendingMounts++;
+                    // Mount one tick later: newly spawned HumanNPCs may not be ready for the seat in the same frame.
+                    timer.Once(0.1f, () => FinishCrewMount(cv, s, veh, mount, bot, 0));
                 }
-                Puts($"[BerriesWanted v39] Нативная посадка экипажа: {spawnedCrew}/{wantedCrew}.");
+
+                if (cv.PendingMounts == 0)
+                    Puts($"[BerriesWanted v39.1] Native crew mount result: 0/{wantedCrew}; no free native seats or NPC spawns available.");
             });
             s.Cars.Add(cv);
         }
