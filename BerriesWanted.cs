@@ -107,7 +107,10 @@ namespace Oxide.Plugins
         {
             RaycastHit hit;
             if (Physics.Raycast(pos + Vector3.up * 15f, Vector3.down, out hit, 35f, LayerMask.GetMask("Terrain", "World", "Construction"))) return hit.point;
-            pos.y = TerrainMeta.Hei        private void DriveCars()
+            pos.y = TerrainMeta.HeightMap.GetHeight(pos);
+            return pos;
+        }
+        private void DriveCars()
         {
             foreach (var kv in _st)
             {
@@ -367,11 +370,6 @@ namespace Oxide.Plugins
                             cv.NextChaseRouteTime = 0f;
                         }
                     }
-                }
-            }
-        }
-
-            }
                 }
             }
         }
