@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta1")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta2")]
     public class BerriesWanted : RustPlugin
     {
         private const string WantedUI = "Berries_Wanted_UI";
@@ -657,9 +657,8 @@ namespace Oxide.Plugins
             var brain = bot.Brain;
             var nav = brain != null ? brain.Navigator : bot.GetComponent<BaseNavigator>();
             var agent = nav == null ? null : nav.Agent;
-            string agentState = agent == null
-                ? "agent=null"
-                : $"agentEnabled={agent.enabled} onMesh={agent.isOnNavMesh} hasPath={agent.hasPath} pending={agent.pathPending} remaining={agent.remainingDistance:0.0} velocity={agent.velocity.magnitude:0.0}";
+            // RustNavMeshAgent is not Unity NavMeshAgent; only inspect members shared by the Rust component.
+            string agentState = agent == null ? "agent=null" : $"agentEnabled={agent.enabled}";
 
             Puts($"[BerriesWanted v39.1][NAV_{stage}] id={(bot.net == null ? "?" : bot.net.ID.ToString())} npc={bot.ShortPrefabName} pos={bot.transform.position} mounted={bot.GetMounted() != null} brain={(brain == null ? "null" : brain.enabled.ToString())} nav={(nav == null ? "null" : nav.enabled.ToString())} canUseNavMesh={(nav == null ? "null" : nav.CanUseNavMesh.ToString())} {agentState}");
         }
