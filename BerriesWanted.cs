@@ -1145,7 +1145,8 @@ namespace Oxide.Plugins
                 cv.WantedCrew = wantedCrew;
                 var selectedSeats = GetWantedCrewSeats(veh, wantedCrew);
                 var allSeatPoints = veh.allMountPoints;
-                int totalSeatPoints = allSeatPoints == null ? 0 : allSeatPoints.Count;
+                int totalSeatPoints = 0;
+                if (allSeatPoints != null) foreach (var point in allSeatPoints) totalSeatPoints++;
                 var childMounts = veh.GetComponentsInChildren<BaseMountable>();
                 int childMountCount = childMounts == null ? 0 : childMounts.Length;
                 Puts($"[BerriesWanted v39.1][SEAT_SCAN] tier={tier} vehicle={veh.ShortPrefabName} allMountPoints={totalSeatPoints} childMountables={childMountCount} selected={selectedSeats.Count}/{wantedCrew}");
