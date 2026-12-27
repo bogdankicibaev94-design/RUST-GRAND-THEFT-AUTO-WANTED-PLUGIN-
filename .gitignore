@@ -1,0 +1,23 @@
+# Local secrets and credentials
+.env
+.env.*
+*.pem
+*.p12
+*.pfx
+*.key
+secrets/
+private/
+
+# Runtime data and logs (do not commit live server state)
+logs/
+oxide/logs/
+oxide/data/
+
+# Generated binaries and temporary files
+*.dll
+*.pdb
+*.cache
+*.tmp
+*.temp
+*.bak
+*.backup*
