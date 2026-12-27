@@ -598,7 +598,7 @@ namespace Oxide.Plugins
             if (cv == null) return;
             if (bot == null || bot.IsDestroyed || bot.IsDead())
             {
-                if (bot != null) cv.PendingDismounts.Remove(bot);
+                cv.PendingDismounts.Remove(bot);
                 return;
             }
 
@@ -618,7 +618,8 @@ namespace Oxide.Plugins
             }
 
             var brain = bot.Brain;
-            var nav = brain != null ? brain.Navigator : bot.GetComponent<BaseNavigator>();
+            var nav = brain != null ? brain.Navigator : null;
+            if (nav == null) nav = bot.GetComponent<BaseNavigator>();
 
             if (brain != null)
             {
@@ -888,7 +889,8 @@ namespace Oxide.Plugins
             var currentMount = bot.GetMounted();
             if (currentMount == mount)
             {
-                var nav = bot.Brain != null ? bot.Brain.Navigator : bot.GetComponent<BaseNavigator>();
+                var nav = bot.Brain != null ? bot.Brain.Navigator : null;
+                if (nav == null) nav = bot.GetComponent<BaseNavigator>();
                 if (nav != null)
                 {
                     nav.CanUseNavMesh = false;
