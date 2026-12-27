@@ -23,7 +23,7 @@ Scope: all 14 C# plugin files currently present in the repository.
 | `BerriesSkins` | 6.1.0 | Skin browser, search, filters, favorites and application | `/skin`, `/skins`, `/addskin` |
 | `BerriesStacksX2` | 1.0.0 | Stack-size changes | — |
 | `BerriesTestPlugins` | 1.3.0 | Temporary scientist suit and road-scan tests | `/btest` |
-| `BerriesWanted` | 39.1.0-beta5 (candidate) | Wanted-level system, native seat enumeration, driver-first crew mounting, vehicle-death recovery, road routing and UI; server-wide 200-entity cap | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
+| `BerriesWanted` | 39.1.0-beta6 (candidate) | Wanted-level system, driver-first native seats, sidecar passenger, Bradley spawn diagnostics, NPC navigation/physics recovery, road routing and UI; server-wide 200-entity cap | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
 
 ## Cross-plugin calls and relationships found
 
@@ -73,6 +73,18 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 - **BerriesKits linkage:** its description says it stores scientist outfit profiles for Wanted divisions, but no direct Oxide plugin reference from `BerriesWanted` to `BerriesKits` was found in the current source snapshot. Do not assume the two are automatically integrated without checking the actual equip flow.
 - **BerriesBotsAndLoot behavior:** beyond loot cleanup and loot quantity changes, it initializes spawned `NPCPlayer` health to 110. This can affect NPCs spawned by other plugins, including Wanted-related NPCs, depending on their entity type and spawn lifecycle.
 - **Diagnostic plugins:** `BerriesRoadProbe` uses reflection to inspect road/monument internals. `BerriesTestPlugins` is a test utility that can spawn Arctic/Naval scientist suit tests and schedules cleanup. Keep these clearly identified as diagnostic/test tools when preparing a production deployment.
+
+## BerriesWanted 39.1.0-beta6 — NPC movement, Bradley and vehicle lifecycle candidate
+
+- Tier-2 sidecar crew now requests two occupants: driver plus sidecar passenger.
+- Driver retention no longer parks the vehicle indefinitely. If the driver remains seated after passenger dismount, the vehicle takes the normal road route back to a reachable monument; the driver is natively dismounted at arrival before cleanup.
+- A legacy vehicle left in the previous parked state is moved onto the return route.
+- Bradley creation is isolated in a helper, selects a separate roadside spawn point, disables saving before spawn, and logs create failure, spawn exception or a networked success with entity ID and position.
+- On vehicle death, crew-release recovery captures the vehicle's Rigidbody velocity, retries native dismount, then clears a remaining parent and restores NPC Rigidbody gravity/physics before reinitializing navigation.
+- After dismount, native brain target memory is refreshed and BaseNavigator receives the target position. The periodic NPC update keeps the target active within 500 m and records both large position jumps and a return to the recorded spawn position.
+- The NPC's native prefab AI continues to control its own behavior; this candidate does not add custom weapon or firing code.
+- **Not compiled against the live server build yet.** Confirm the Oxide compiler result and inspect `[BRADLEY_*]`, `[NPC_RETURNED_TO_SPAWN]`, and `[VEHICLE_CREW_FORCE_DETACH]` logs during the next test.
+- Passenger 360-degree camera rotation is not changed here. Facepunch's public "Animate Vehicle Aim 360" change describes vehicle-aim animation, not proof of a server-side override for the player's camera.
 
 ## BerriesWanted 39.1.0-beta5 — BaseVehicle.Enumerable compatibility correction
 
