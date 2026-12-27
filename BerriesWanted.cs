@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "37.0.0")]
+    [Info("BerriesWanted", "HyperX", "38.0.0")]
     public class BerriesWanted : RustPlugin
     {
         private const string WantedUI = "Berries_Wanted_UI";
@@ -21,6 +21,7 @@ namespace Oxide.Plugins
         private class RouteQueue : IComparable<RouteQueue> { public int Node; public float Distance; public int Serial; public int CompareTo(RouteQueue other) { int c = Distance.CompareTo(other.Distance); return c != 0 ? c : Serial.CompareTo(other.Serial); } }
         private readonly List<RoadNode> _roadNodes = new List<RoadNode>();
         private bool _roadGraphReady;
+        private float _nextRoadGraphRetry;
         private class WantedState { public int Stars = 0, Kills = 0; public float HideTimer = 0f, NextWave = 0f; public Vector3 SearchPos; public MapMarkerGenericRadius Zone; public List<BaseEntity> Squad = new List<BaseEntity>(); public List<ChaseVeh> Cars = new List<ChaseVeh>(); }
         private Dictionary<ulong, WantedState> _st = new Dictionary<ulong, WantedState>(); private HashSet<ulong> _disabled = new HashSet<ulong>();
         private WantedState GetSt(ulong id) { if (!_st.ContainsKey(id)) _st[id] = new WantedState(); return _st[id]; }
@@ -117,7 +118,8 @@ namespace Oxide.Plugins
                 {
                     var cv = kv.Value.Cars[cIdx];
                     if (cv.Veh == null || cv.Veh.IsDestroyed) { kv.Value.Cars.RemoveAt(cIdx); continue; }
-                    if (cv.Target == null || !cv.Target.IsConnected) continue;
+                    bool needsLiveTarget = cv.State == 0 || cv.State == 1 || cv.State == 2;
+                    if (needsLiveTarget && (cv.Target == null || !cv.Target.IsConnected)) continue;
                     var rb = cv.Veh.GetComponent<Rigidbody>();
                     if (cv.State == 0)
                     {
@@ -179,6 +181,13 @@ namespace Oxide.Plugins
                     {
                         if (cv.Route == null)
                         {
+                            // Startup road data can be unavailable on the first build attempt.
+                            // Retry the graph occasionally instead of leaving route cleanup disabled forever.
+                            if (!_roadGraphReady && Time.realtimeSinceStartup >= _nextRoadGraphRetry)
+                            {
+                                _nextRoadGraphRetry = Time.realtimeSinceStartup + 15f;
+                                BuildRoadGraph();
+                            }
                             if (cv.StateTimer > 0f) { cv.StateTimer -= 0.25f; continue; }
                             if (!TryBuildVehicleRoute(cv))
                             {
