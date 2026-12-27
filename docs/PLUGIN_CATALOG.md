@@ -23,7 +23,7 @@ Scope: all 14 C# plugin files currently present in the repository.
 | `BerriesSkins` | 6.1.0 | Skin browser, search, filters, favorites and application | `/skin`, `/skins`, `/addskin` |
 | `BerriesStacksX2` | 1.0.0 | Stack-size changes | — |
 | `BerriesTestPlugins` | 1.3.0 | Temporary scientist suit and road-scan tests | `/btest` |
-| `BerriesWanted` | 39.1.0-beta2 (candidate) | Wanted-level system, native vehicle seats, NPC navigation recovery, road routing and UI | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
+| `BerriesWanted` | 39.1.0-beta3 (candidate) | Wanted-level system, driver-first native crew mounting, vehicle-death crew recovery, road routing and UI; server-wide 200-entity cap | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
 
 ## Cross-plugin calls and relationships found
 
@@ -73,6 +73,18 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 - **BerriesKits linkage:** its description says it stores scientist outfit profiles for Wanted divisions, but no direct Oxide plugin reference from `BerriesWanted` to `BerriesKits` was found in the current source snapshot. Do not assume the two are automatically integrated without checking the actual equip flow.
 - **BerriesBotsAndLoot behavior:** beyond loot cleanup and loot quantity changes, it initializes spawned `NPCPlayer` health to 110. This can affect NPCs spawned by other plugins, including Wanted-related NPCs, depending on their entity type and spawn lifecycle.
 - **Diagnostic plugins:** `BerriesRoadProbe` uses reflection to inspect road/monument internals. `BerriesTestPlugins` is a test utility that can spawn Arctic/Naval scientist suit tests and schedules cleanup. Keep these clearly identified as diagnostic/test tools when preparing a production deployment.
+
+## BerriesWanted 39.1.0-beta3 — deterministic crew and lifecycle candidate
+
+- Select native modular-car seat metadata with the driver seat first, then three passenger seats; the vehicle remains stopped until the full crew and native driver readback are verified.
+- Tier-6 armored-car crew now uses one consistent Heavy Scientist prefab rather than cycling Arctic, Naval and Heavy prefabs.
+- Crew mounting uses the native `AttemptMount` path and aborts the vehicle if the required crew cannot be mounted; no driverless chase launch is allowed.
+- Vehicle road-side spawn position is selected before entity creation, removing the post-spawn transform snap.
+- On vehicle death, still-mounted crew are natively dismounted and their brain/navigation recovery is scheduled so they are not left frozen with the destroyed vehicle.
+- The wanted-entity limit is now 200 total entities across the server, counting pending crew NPCs already created.
+- At six stars, each reinforcement wave can add all divisions up to the current tier, rather than only adding the highest tier.
+- Added NPC position-jump and post-dismount displacement diagnostics to identify remaining teleport behavior.
+- **Not yet compiled or tested against the live server build.** The server must confirm the API members and the actual in-game mount results before this candidate is considered stable.
 
 ## BerriesWanted 39.0.0 — vehicle route and driver lifecycle
 
