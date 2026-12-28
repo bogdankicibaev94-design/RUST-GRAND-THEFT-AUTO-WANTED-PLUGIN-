@@ -614,23 +614,58 @@ namespace Oxide.Plugins
                 return false;
             }
 
-            float minSqr = minDistance * minDistance;
-            float maxSqr = maxDistance * maxDistance;
             Vector3 targetPosition = target.transform.position;
-            var candidates = new List<int>();
+            const float maxTargetRoadGap = 65f;
+            float targetGapSqr = maxTargetRoadGap * maxTargetRoadGap;
+            var reachableNodes = new HashSet<int>();
+            var queue = new Queue<int>();
+
+            // Seed a breadth-first traversal with road nodes that the chase route can use as its final approach.
             for (int i = 0; i < _roadNodes.Count; i++)
             {
-                var node = _roadNodes[i];
+                RoadNode node = _roadNodes[i];
+                if (node.Links == null || node.Links.Count == 0) continue;
+                float dx = node.Pos.x - targetPosition.x;
+                float dz = node.Pos.z - targetPosition.z;
+                if (dx * dx + dz * dz > targetGapSqr) continue;
+                if (reachableNodes.Add(i)) queue.Enqueue(i);
+            }
+
+            if (queue.Count == 0)
+            {
+                Puts($"[BerriesWanted v39.1][ROAD_SPAWN_NO_TARGET_ACCESS] type={vehicleType}; no connected road node exists within {maxTargetRoadGap:0}m of the target.");
+                return false;
+            }
+
+            // Only choose spawn nodes in a component connected to a usable road approach near the target.
+            while (queue.Count > 0)
+            {
+                int current = queue.Dequeue();
+                List<int> links = _roadNodes[current].Links;
+                for (int i = 0; i < links.Count; i++)
+                {
+                    int next = links[i];
+                    if (next < 0 || next >= _roadNodes.Count) continue;
+                    if (reachableNodes.Add(next)) queue.Enqueue(next);
+                }
+            }
+
+            float minSqr = minDistance * minDistance;
+            float maxSqr = maxDistance * maxDistance;
+            var candidates = new List<int>();
+            foreach (int nodeIndex in reachableNodes)
+            {
+                RoadNode node = _roadNodes[nodeIndex];
                 if (node.Links == null || node.Links.Count == 0) continue;
                 float dx = node.Pos.x - targetPosition.x;
                 float dz = node.Pos.z - targetPosition.z;
                 float distanceSqr = dx * dx + dz * dz;
-                if (distanceSqr >= minSqr && distanceSqr <= maxSqr) candidates.Add(i);
+                if (distanceSqr >= minSqr && distanceSqr <= maxSqr) candidates.Add(nodeIndex);
             }
 
             if (candidates.Count == 0)
             {
-                Puts($"[BerriesWanted v39.1][ROAD_SPAWN_NOT_FOUND] type={vehicleType} min={minDistance:0} max={maxDistance:0}m; vehicle was not created away from a road.");
+                Puts($"[BerriesWanted v39.1][ROAD_SPAWN_NOT_FOUND] type={vehicleType} min={minDistance:0} max={maxDistance:0}m; no connected road spawn candidate found, vehicle was not created.");
                 return false;
             }
 
@@ -653,7 +688,7 @@ namespace Oxide.Plugins
                 Puts($"[BerriesWanted v39.1][ROAD_SPAWN_REJECTED] type={vehicleType} distance={actualDistance:0.0}m; minimum={minDistance:0.0}m.");
                 return false;
             }
-            Puts($"[BerriesWanted v39.1][ROAD_SPAWN_SELECTED] type={vehicleType} node={selected} distance={actualDistance:0.0}m pos={spawnPosition}.");
+            Puts($"[BerriesWanted v39.1][ROAD_SPAWN_SELECTED] type={vehicleType} node={selected} connectedRoadNodes={reachableNodes.Count} distance={actualDistance:0.0}m pos={spawnPosition}.");
             return true;
         }
 
