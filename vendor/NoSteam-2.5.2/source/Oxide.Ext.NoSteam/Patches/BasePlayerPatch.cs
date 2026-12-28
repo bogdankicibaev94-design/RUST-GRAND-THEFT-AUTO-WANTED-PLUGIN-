@@ -1,4 +1,4 @@
-﻿using Harmony;
+using HarmonyLib;
 using Oxide.Ext.NoSteam.Language;
 using Oxide.Ext.NoSteam.Utils;
 using System;
@@ -9,31 +9,22 @@ namespace Oxide.Ext.NoSteam.Patches
     public static class BasePlayerPatch
     {
         private static DateTime lastTime = DateTime.Now;
-
         private static readonly Random rnd = new Random();
 
-        
-        [HarmonyPatch(
-            typeof(EACServer), 
-            nameof(EACServer.OnStartLoading)
-            )]
+        [HarmonyPatch(typeof(EACServer), nameof(EACServer.OnStartLoading))]
         private static class PlayerInitBasePlayerPatch
         {
             [HarmonyPrefix]
             private static void Prefix(Network.Connection connection)
             {
                 var player = BasePlayer.FindByID(connection.userid);
-
                 if (player == null)
                     return;
 
                 if (Core.CheckIsSteamConnection(player.userID) == false)
-                {
                     player.ChatMessage(MessageService.Get(player.userID, nameof(Messages.AdvertMessage)));
-                }
             }
         }
-
 
         [HarmonyPatch(typeof(SaveRestore), "DoAutomatedSave")]
         private static class DoAutomatedSavePatch
@@ -63,7 +54,6 @@ namespace Oxide.Ext.NoSteam.Patches
                             player.ChatMessage(MessageService.Get(player.userID, nameof(Messages.AdvertMessage)));
                     }
                 }
-
             }
         }
     }

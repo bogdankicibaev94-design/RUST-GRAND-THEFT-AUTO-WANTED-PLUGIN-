@@ -13,6 +13,7 @@
     <FileAlignment>512</FileAlignment>
     <Deterministic>true</Deterministic>
     <TargetFrameworkProfile />
+    <RustManagedDir Condition=" '$(RustManagedDir)' == '' ">C:\RustServer\RustDedicated_Data\Managed</RustManagedDir>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DebugSymbols>true</DebugSymbols>
@@ -33,80 +34,81 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="0Harmony">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\0Harmony.dll</HintPath>
+      <HintPath>$(RustManagedDir)\0Harmony.dll</HintPath>
     </Reference>
     <Reference Include="Assembly-CSharp">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Assembly-CSharp.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Assembly-CSharp.dll</HintPath>
     </Reference>
     <Reference Include="Assembly-CSharp-firstpass">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Assembly-CSharp-firstpass.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Assembly-CSharp-firstpass.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.BurstCloth">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.BurstCloth.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.BurstCloth.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.Console">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.Console.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.Console.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.Flexbox">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.Flexbox.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.Flexbox.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.GoogleSheets">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.GoogleSheets.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.GoogleSheets.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.Input">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.Input.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.Input.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.Network">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.Network.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.Network.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.Raknet">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.Raknet.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.Raknet.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.Rcon">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.Rcon.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.Rcon.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.Skeleton">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.Skeleton.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.Skeleton.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.Sqlite">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.Sqlite.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.Sqlite.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.SteamNetworking">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.SteamNetworking.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.SteamNetworking.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.System">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.System.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.System.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.Unity">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.Unity.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.Unity.dll</HintPath>
     </Reference>
     <Reference Include="Facepunch.UnityEngine">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Facepunch.UnityEngine.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Facepunch.UnityEngine.dll</HintPath>
     </Reference>
     <Reference Include="Oxide.Core">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Oxide.Core.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Oxide.Core.dll</HintPath>
     </Reference>
     <Reference Include="Oxide.CSharp">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Oxide.CSharp.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Oxide.CSharp.dll</HintPath>
     </Reference>
     <Reference Include="Oxide.MySql">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Oxide.MySql.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Oxide.MySql.dll</HintPath>
     </Reference>
     <Reference Include="Oxide.References">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Oxide.References.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Oxide.References.dll</HintPath>
     </Reference>
     <Reference Include="Oxide.Rust">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Oxide.Rust.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Oxide.Rust.dll</HintPath>
     </Reference>
     <Reference Include="Oxide.SQLite">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Oxide.SQLite.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Oxide.SQLite.dll</HintPath>
     </Reference>
     <Reference Include="Oxide.Unity">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Oxide.Unity.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Oxide.Unity.dll</HintPath>
     </Reference>
     <Reference Include="Rust.Platform.Steam">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\Rust.Platform.Steam.dll</HintPath>
+      <HintPath>$(RustManagedDir)\Rust.Platform.Steam.dll</HintPath>
     </Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(RustManagedDir)\Newtonsoft.Json.dll</HintPath></Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
@@ -116,7 +118,7 @@
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Xml" />
     <Reference Include="UnityEngine.CoreModule">
-      <HintPath>..\..\..\..\..\..\Games\Rust\Server\rustds\RustDedicated_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+      <HintPath>$(RustManagedDir)\UnityEngine.CoreModule.dll</HintPath>
     </Reference>
   </ItemGroup>
   <ItemGroup>

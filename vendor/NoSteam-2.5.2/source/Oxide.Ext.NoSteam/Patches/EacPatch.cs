@@ -1,6 +1,7 @@
-﻿using Epic.OnlineServices.AntiCheatCommon;
-using Harmony;
+
+using HarmonyLib;
 using Network;
+using System;
 using System.Reflection;
 using System.Collections.Generic;
 
@@ -16,6 +17,9 @@ namespace Oxide.Ext.NoSteam.Patches
             OnAuthenticatedLocal = typeof(EACServer).GetMethod("OnAuthenticatedLocal", BindingFlags.Static | BindingFlags.NonPublic);
 
             OnAuthenticatedRemote = typeof(EACServer).GetMethod("OnAuthenticatedRemote", BindingFlags.Static | BindingFlags.NonPublic);
+
+            if (OnAuthenticatedLocal == null || OnAuthenticatedRemote == null)
+                throw new MissingMethodException("Current Rust EAC authentication callbacks were not found.");
         }
 
         [HarmonyPatch(typeof(EACServer), nameof(EACServer.OnJoinGame))]

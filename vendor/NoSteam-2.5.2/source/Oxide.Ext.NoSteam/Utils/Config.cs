@@ -14,7 +14,7 @@ namespace Oxide.Ext.NoSteam.Utils
         internal class ConfigData
         {
             [JsonProperty("Enabled auto update")]
-            public bool EnabledAutoUpdate { get; set; } = true;
+            public bool EnabledAutoUpdate { get; set; } = false;
 
             //[JsonProperty("Enabled public data")]
             //public bool IsEnabledPublicDataBans { get; set; } = true;

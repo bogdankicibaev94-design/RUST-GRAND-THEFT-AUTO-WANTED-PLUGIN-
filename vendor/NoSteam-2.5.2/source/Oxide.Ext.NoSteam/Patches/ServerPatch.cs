@@ -1,4 +1,4 @@
-﻿using Harmony;
+using HarmonyLib;
 using Network;
 using System;
 
@@ -6,7 +6,6 @@ namespace Oxide.Ext.NoSteam.Patches
 {
     internal class ServerPatch
     {
-
         [HarmonyPatch(typeof(ServerMgr))]
         [HarmonyPatch("get_AvailableSlots")]
         internal static class ServerPatch3
@@ -15,11 +14,9 @@ namespace Oxide.Ext.NoSteam.Patches
             public static bool Prefix(ref int __result)
             {
                 __result = ConVar.Server.maxplayers - Core.CountSteamPlayer();
-
                 return false;
             }
         }
-
 
         [HarmonyPatch(typeof(ServerMgr), nameof(ServerMgr.GamemodeName))]
         internal static class UpdateServerInformationPatch
@@ -28,18 +25,12 @@ namespace Oxide.Ext.NoSteam.Patches
             public static void Postfix(ref string __result)
             {
                 int count = Core.CountSteamPlayer();
-
                 int countNoSteam = BasePlayer.activePlayerList.Count - count;
-
                 string strCountNoSteam = "ki" + BasePlayer.activePlayerList.Count;
                 string strHasNoSteamNew = "kdz";
                 string strHasNoSteam = "ki";
                 string strCountGs = "fl" + countNoSteam;
-
-
                 string tags = "," + strHasNoSteamNew + "," + strHasNoSteam + "," + strCountNoSteam + "," + strCountGs;
-
-
                 __result += tags;
             }
         }
@@ -61,7 +52,6 @@ namespace Oxide.Ext.NoSteam.Patches
             public static bool Prefix(ref string __result)
             {
                 __result = "sw";
-
                 return false;
             }
         }

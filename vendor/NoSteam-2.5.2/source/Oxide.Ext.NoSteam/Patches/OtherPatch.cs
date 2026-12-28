@@ -1,4 +1,4 @@
-﻿using Harmony;
+using HarmonyLib;
 using System;
 using AppServer = CompanionServer.Server;
 
@@ -13,7 +13,6 @@ namespace Oxide.Ext.NoSteam.Patches
             public static bool Prefix(string steamid, ref bool __result)
             {
                 __result = false;
-
                 return false;
             }
         }

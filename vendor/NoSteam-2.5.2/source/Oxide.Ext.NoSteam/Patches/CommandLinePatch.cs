@@ -1,24 +1,18 @@
-﻿using ConVar;
-using Harmony;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using ConVar;
+using HarmonyLib;
 
 namespace Oxide.Ext.NoSteam.Patches
 {
-    internal class CommandLinePatch
+    // Current Rust does not expose ConVar.Server.secure.
+    internal static class CommandLinePatch
     {
-
         [HarmonyPatch(typeof(Facepunch.CommandLine), "Initalize")]
-        private static class CompanionServerPatch
+        private static class EncryptionPatch
         {
             [HarmonyPrefix]
-            public  static void Prefix()
+            public static void Prefix()
             {
                 Server.encryption = 0;
-                Server.secure = true;
             }
         }
     }

@@ -1,5 +1,5 @@
 ﻿using ConVar;
-using Harmony;
+using HarmonyLib;
 using Oxide.Core;
 using Oxide.Ext.NoSteam.Utils;
 using Oxide.Ext.NoSteam.Utils.Steam;
@@ -141,7 +141,7 @@ namespace Oxide.Ext.NoSteam.Patches
         internal static class SteamPlatformBeginPlayer
         {
             [HarmonyPostfix]
-            public static void HarmonyPrefix(ulong userId, byte[] authToken, ref bool __result)
+            public static void HarmonyPostfix(ulong userId, byte[] authToken, ref bool __result)
             {
                 Core.CheckServerParameters();
 
@@ -162,9 +162,20 @@ namespace Oxide.Ext.NoSteam.Patches
                 bool IsLicense = ticket.clientVersion == SteamTicket.ClientVersion.Steam;
 
                 var connections = ConnectionAuth.m_AuthConnection;
-                var connection = connections.First(x => x.userid == userId);
+                var connection = connections.FirstOrDefault(x => x.userid == userId);
 
-                connection.authStatus = "ok";
+                if (connection == null)
+                {
+                    __result = false;
+                    Logger.Print("NoSteam: authenticated connection was not found for " + userId);
+                    return;
+                }
+
+                // Rust's current Connection API has separate status fields per provider.
+                connection.authStatusSteam = "ok";
+                connection.authStatusEAC = "ok";
+                connection.authStatusNexus = "ok";
+                connection.authStatusCentralizedBans = "ok";
 
                 __result = true;
 
