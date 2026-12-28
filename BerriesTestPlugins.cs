@@ -4,10 +4,11 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesTestPlugins", "HyperX", "1.3.0")]
+    [Info("BerriesTestPlugins", "HyperX", "1.3.1")]
     [Description("Tests Arctic and Naval scientist suits without changing native NPC prefabs.")]
     public class BerriesTestPlugins : RustPlugin
     {
+        private const ulong OwnerUserId = 76561199705997204UL;
         private const string OilRigPrefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_oilrig.prefab";
         private const string ArcticPrefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_patrol_arctic.prefab";
 
@@ -17,7 +18,7 @@ namespace Oxide.Plugins
         [ChatCommand("btest")]
         private void CmdBTest(BasePlayer player, string command, string[] args)
         {
-            if (player == null || !player.IsAdmin) return;
+            if (player == null || player.userID != OwnerUserId) return;
 
             if (args == null || args.Length == 0 || args[0].ToLowerInvariant() == "help")
             {
