@@ -1,19 +1,20 @@
 ﻿using System;
 using System.Collections.Generic;
 using Oxide.Core;
+using Oxide.Core.Plugins;
 using Oxide.Game.Rust.Cui;
 using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesLoadouts", "HyperX", "1.0.4")]
-    [Description("Owner-only outfit and armor preset manager; middle-mouse shortcut restricted to server owner")]
+    [Info("BerriesLoadouts", "HyperX", "1.0.5")]
+    [Description("Session-password-gated outfit and armor preset manager")]
     public class BerriesLoadouts : RustPlugin
     {
         private const string DataFileName = "BerriesLoadouts";
         private const string UiName = "BerriesLoadouts.UI";
         private const int SlotCount = 3;
-        private const ulong OwnerUserId = 76561199705997204UL;
+        [PluginReference] private Plugin BerriesOwnerAuth;
 
         private StoredData _data;
         private readonly HashSet<ulong> _open = new HashSet<ulong>();
@@ -62,7 +63,7 @@ namespace Oxide.Plugins
 
         private void OnServerInitialized()
         {
-            Puts("BerriesLoadouts 1.0.3 loaded. Clothing and non-weapon inventory items are supported.");
+            Puts("BerriesLoadouts 1.0.5 loaded. Clothing and non-weapon inventory items are supported.");
         }
 
         private void Unload()
@@ -71,6 +72,12 @@ namespace Oxide.Plugins
                 DestroyUi(player);
             _open.Clear();
             SaveData();
+        }
+
+        private void OnPlayerDisconnected(BasePlayer player, string reason)
+        {
+            if (player != null)
+                DestroyUi(player);
         }
 
         private void LoadData()
@@ -120,34 +127,70 @@ namespace Oxide.Plugins
             return playerData;
         }
 
-        private bool IsOwner(BasePlayer player)
+        private bool IsAuthorized(BasePlayer player)
         {
-            return player != null && player.userID == OwnerUserId;
+            if (player == null || !player.IsConnected || BerriesOwnerAuth == null)
+                return false;
+
+            object result = BerriesOwnerAuth.Call("IsAuthenticated", player);
+            return result is bool && (bool)result;
+        }
+
+        private void RequestOwnerLogin(BasePlayer player)
+        {
+            if (player == null || !player.IsConnected)
+                return;
+
+            if (BerriesOwnerAuth == null)
+            {
+                SendReply(player, "Сервис парольной авторизации не загружен. Обратитесь к владельцу сервера.");
+                return;
+            }
+
+            BerriesOwnerAuth.Call("OpenPrompt", player, "loadouts");
+        }
+
+        private void OnBerriesOwnerAuthenticated(BasePlayer player, string target)
+        {
+            if (player != null && player.IsConnected && target == "loadouts")
+                ToggleUi(player);
         }
 
         [ChatCommand("loadouts")]
         private void ChatOpen(BasePlayer player, string command, string[] args)
         {
-            if (!IsOwner(player))
+            if (player == null)
+                return;
+
+            if (!IsAuthorized(player))
             {
-                if (player != null) SendReply(player, "Сохранение и восстановление комплектов доступно только владельцу сервера.");
+                RequestOwnerLogin(player);
                 return;
             }
+
             ToggleUi(player);
         }
 
         private void OnPlayerInput(BasePlayer player, InputState input)
         {
-            if (!IsOwner(player) || !player.IsConnected || input == null)
+            if (player == null || !player.IsConnected || input == null)
                 return;
 
-            if (input.WasJustPressed(BUTTON.FIRE_THIRD))
-                ToggleUi(player);
+            if (!input.WasJustPressed(BUTTON.FIRE_THIRD))
+                return;
+
+            if (!IsAuthorized(player))
+            {
+                RequestOwnerLogin(player);
+                return;
+            }
+
+            ToggleUi(player);
         }
 
         private void ToggleUi(BasePlayer player)
         {
-            if (!IsOwner(player) || !player.IsConnected)
+            if (!IsAuthorized(player) || !player.IsConnected)
                 return;
 
             if (_open.Contains(player.userID))
@@ -158,7 +201,7 @@ namespace Oxide.Plugins
 
         private void ShowUi(BasePlayer player)
         {
-            if (!IsOwner(player) || !player.IsConnected) return;
+            if (!IsAuthorized(player) || !player.IsConnected) return;
             DestroyUi(player);
 
             var container = new CuiElementContainer();
@@ -265,7 +308,7 @@ namespace Oxide.Plugins
         private void CmdClose(ConsoleSystem.Arg arg)
         {
             var player = arg.Player();
-            if (IsOwner(player))
+            if (IsAuthorized(player))
                 DestroyUi(player);
         }
 
@@ -273,7 +316,7 @@ namespace Oxide.Plugins
         private void CmdSave(ConsoleSystem.Arg arg)
         {
             var player = arg.Player();
-            if (!IsOwner(player) || !player.IsConnected)
+            if (!IsAuthorized(player) || !player.IsConnected)
                 return;
 
             int slot;
@@ -291,7 +334,7 @@ namespace Oxide.Plugins
         private void CmdLoad(ConsoleSystem.Arg arg)
         {
             var player = arg.Player();
-            if (!IsOwner(player) || !player.IsConnected)
+            if (!IsAuthorized(player) || !player.IsConnected)
                 return;
 
             int slot;
@@ -333,7 +376,7 @@ namespace Oxide.Plugins
 
         private void SaveOutfit(BasePlayer player, int slot)
         {
-            if (!IsOwner(player)) return;
+            if (!IsAuthorized(player)) return;
             var outfit = new OutfitData
             {
                 Name = "Комплект " + slot,
@@ -358,7 +401,7 @@ namespace Oxide.Plugins
 
         private void LoadOutfit(BasePlayer player, int slot)
         {
-            if (!IsOwner(player)) return;
+            if (!IsAuthorized(player)) return;
             var playerData = GetPlayerData(player.userID, false);
             OutfitData outfit;
             if (playerData == null || !playerData.Slots.TryGetValue(slot, out outfit) || outfit == null || outfit.Items == null)
