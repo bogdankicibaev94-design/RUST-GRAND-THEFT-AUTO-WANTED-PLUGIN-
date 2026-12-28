@@ -55,7 +55,7 @@ namespace Oxide.Plugins
  * 
  */
 
-    [Info("BerriesAdminOP", "HyperX", "27.4.0-beta1")]
+    [Info("BerriesAdminOP", "HyperX", "27.4.0-beta2")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
@@ -970,7 +970,7 @@ namespace Oxide.Plugins
             }
         }
 
-        public enum SkinsMode
+        public enum EmbeddedSkinsMode
         {
             NoSkins = 0,
             AllSkins = 1,
@@ -986,7 +986,7 @@ namespace Oxide.Plugins
             Instant = 3
         }
 
-        public enum PasteErrorMode
+        public enum EmbeddedPasteErrorMode
         {
             Stop = 1,
             UndoPasted = 2,
@@ -1101,12 +1101,12 @@ namespace Oxide.Plugins
                 public bool Dlc { get; set; } = true;
 
                 [JsonProperty(PropertyName = "Skins (0=no skins, 1=all, 2=no paid skins, 3=allow specified only, 4=block specified only)")]
-                [DefaultValue((int)SkinsMode.AllSkins)]
-                public int SkinsMode { get; set; } = (int)SkinsMode.AllSkins;
+                [DefaultValue((int)EmbeddedSkinsMode.AllSkins)]
+                public int SkinsMode { get; set; } = (int)EmbeddedSkinsMode.AllSkins;
 
                 [JsonProperty(PropertyName = "When an entity fails to paste: (1=stop, 2=undo pasted, 3=continue)")]
-                [DefaultValue((int)PasteErrorMode.Stop)]
-                public int PasteErrorMode { get; set; } = (int)PasteErrorMode.Stop;
+                [DefaultValue((int)EmbeddedPasteErrorMode.Stop)]
+                public int PasteErrorMode { get; set; } = (int)EmbeddedPasteErrorMode.Stop;
 
                 [JsonProperty(PropertyName = "Specified Skins (skin id, like 2601577757, or item shortname for redirected skins, like hazmatsuit.spacesuit)")]
                 public List<object> SpecifiedSkins { get; set; } = new();
@@ -1136,7 +1136,7 @@ namespace Oxide.Plugins
             if (!IsValidSkinsMode(_config.Paste.SkinsMode))
             {
                 PrintWarning("Invalid config value specified for 'Skins', resetting to default of 1 (all skins)");
-                _config.Paste.SkinsMode = (int)SkinsMode.AllSkins;
+                _config.Paste.SkinsMode = (int)EmbeddedSkinsMode.AllSkins;
             }
 
             if (!IsValidLoopMode(_config.LoopExecution.Mode))
@@ -1151,7 +1151,7 @@ namespace Oxide.Plugins
             if (!IsValidPasteErrorMode(_config.Paste.PasteErrorMode))
             {
                 PrintWarning("Invalid config value specified for 'When an entity fails to paste', resetting to default of 1 (stop)");
-                _config.Paste.PasteErrorMode = (int)PasteErrorMode.Stop;
+                _config.Paste.PasteErrorMode = (int)EmbeddedPasteErrorMode.Stop;
             }
 
             for (var i = 0; i < _config.Paste.SpecifiedSkins.Count; i++)
@@ -1183,11 +1183,11 @@ namespace Oxide.Plugins
             Config.WriteObject(configData, true);
         }
 
-        private bool IsValidSkinsMode(int mode) => Enum.IsDefined(typeof(SkinsMode), mode);
+        private bool IsValidSkinsMode(int mode) => Enum.IsDefined(typeof(EmbeddedSkinsMode), mode);
 
         private bool IsValidLoopMode(int opt) => Enum.IsDefined(typeof(LoopMode), opt);
 
-        private bool IsValidPasteErrorMode(int mode) => Enum.IsDefined(typeof(PasteErrorMode), mode);
+        private bool IsValidPasteErrorMode(int mode) => Enum.IsDefined(typeof(EmbeddedPasteErrorMode), mode);
 
         //Hooks
 
@@ -1315,10 +1315,10 @@ namespace Oxide.Plugins
 
             return pasteData.SkinsMode switch
             {
-                SkinsMode.NoSkins => 0,
-                SkinsMode.NoPaidSkins when _paidSkinIds.Contains(skinId) => 0,
-                SkinsMode.AllowSpecifiedOnly when !_config.Paste.SpecifiedSkinIds.Contains(skinId) => 0,
-                SkinsMode.BlockSpecifiedOnly when _config.Paste.SpecifiedSkinIds.Contains(skinId) => 0,
+                EmbeddedSkinsMode.NoSkins => 0,
+                EmbeddedSkinsMode.NoPaidSkins when _paidSkinIds.Contains(skinId) => 0,
+                EmbeddedSkinsMode.AllowSpecifiedOnly when !_config.Paste.SpecifiedSkinIds.Contains(skinId) => 0,
+                EmbeddedSkinsMode.BlockSpecifiedOnly when _config.Paste.SpecifiedSkinIds.Contains(skinId) => 0,
                 _ => skinId
             };
         }
@@ -1338,17 +1338,17 @@ namespace Oxide.Plugins
 
         private bool ShouldRedirectForSkinsMode(PasteData pasteData, ItemDefinition itemDef)
         {
-            var useRedirect = pasteData.SkinsMode == SkinsMode.NoSkins ||
-                              pasteData.SkinsMode == SkinsMode.NoPaidSkins;
+            var useRedirect = pasteData.SkinsMode == EmbeddedSkinsMode.NoSkins ||
+                              pasteData.SkinsMode == EmbeddedSkinsMode.NoPaidSkins;
 
-            if (pasteData.SkinsMode == SkinsMode.AllowSpecifiedOnly ||
-                pasteData.SkinsMode == SkinsMode.BlockSpecifiedOnly)
+            if (pasteData.SkinsMode == EmbeddedSkinsMode.AllowSpecifiedOnly ||
+                pasteData.SkinsMode == EmbeddedSkinsMode.BlockSpecifiedOnly)
             {
                 bool isInSpecifiedList = _config.Paste.SpecifiedSkinRedirects.Contains(itemDef.shortname);
 
-                if (pasteData.SkinsMode == SkinsMode.AllowSpecifiedOnly && !isInSpecifiedList)
+                if (pasteData.SkinsMode == EmbeddedSkinsMode.AllowSpecifiedOnly && !isInSpecifiedList)
                     useRedirect = true;
-                else if (pasteData.SkinsMode == SkinsMode.BlockSpecifiedOnly && isInSpecifiedList)
+                else if (pasteData.SkinsMode == EmbeddedSkinsMode.BlockSpecifiedOnly && isInSpecifiedList)
                     useRedirect = true;
             }
 
@@ -2613,13 +2613,13 @@ namespace Oxide.Plugins
                 Version = vNumber,
                 EnableSaving = enableSaving,
                 Dlc = dlc ?? _config.Paste.Dlc,
-                SkinsMode = (SkinsMode)(skinsMode.HasValue && IsValidSkinsMode(skinsMode.Value)
+                SkinsMode = (EmbeddedSkinsMode)(skinsMode.HasValue && IsValidSkinsMode(skinsMode.Value)
                     ? skinsMode.Value
                     : _config.Paste.SkinsMode),
                 ExecutionMode = (LoopMode)(loopMode.HasValue && IsValidLoopMode(loopMode.Value)
                     ? loopMode.Value
                     : _config.LoopExecution.Mode),
-                PasteErrorMode = (PasteErrorMode)(pasteErrorMode.HasValue && IsValidPasteErrorMode(pasteErrorMode.Value)
+                PasteErrorMode = (EmbeddedPasteErrorMode)(pasteErrorMode.HasValue && IsValidPasteErrorMode(pasteErrorMode.Value)
                     ? pasteErrorMode.Value
                     : _config.Paste.PasteErrorMode)
             };
@@ -2671,7 +2671,7 @@ namespace Oxide.Plugins
 
                     pasteData.Player.Reply(Lang("PASTE_FAILED", pasteData.Player.Id, pasteData.Filename));
 
-                    if (pasteData.PasteErrorMode == PasteErrorMode.UndoPasted)
+                    if (pasteData.PasteErrorMode == EmbeddedPasteErrorMode.UndoPasted)
                     {
                         var undoData = new UndoData
                         {
@@ -2684,7 +2684,7 @@ namespace Oxide.Plugins
                         undoData.StartLoop(UndoLoop(undoData));
                     }
 
-                    if (pasteData.PasteErrorMode != PasteErrorMode.Continue)
+                    if (pasteData.PasteErrorMode != EmbeddedPasteErrorMode.Continue)
                         yield break;
                 }
 
@@ -3229,7 +3229,7 @@ namespace Oxide.Plugins
                 ? FilterSkinId(pasteData, ulong.Parse(data["skinid"].ToString()))
                 : 0;
 
-            if (!pasteData.Dlc || pasteData.SkinsMode != SkinsMode.AllSkins)
+            if (!pasteData.Dlc || pasteData.SkinsMode != EmbeddedSkinsMode.AllSkins)
             {
                 string redirectPrefab = null;
                 if (GetItemDefinitionForPrefab(prefabname, out var itemDef, useRedirect: false) &&
@@ -3244,7 +3244,7 @@ namespace Oxide.Plugins
                     prefabname = redirectPrefab;
                     skinid = 0;
                 }
-                else if (pasteData.SkinsMode != SkinsMode.AllSkins && redirectPrefab != null)
+                else if (pasteData.SkinsMode != EmbeddedSkinsMode.AllSkins && redirectPrefab != null)
                 {
                     if (ShouldRedirectForSkinsMode(pasteData, itemDef))
                     {
@@ -5220,7 +5220,7 @@ namespace Oxide.Plugins
                     itemid = def.isRedirectOf.itemid;
                     itemskin = 0;
                 }
-                else if (pasteData.SkinsMode != SkinsMode.AllSkins && def?.isRedirectOf != null)
+                else if (pasteData.SkinsMode != EmbeddedSkinsMode.AllSkins && def?.isRedirectOf != null)
                 {
                     if (ShouldRedirectForSkinsMode(pasteData, def))
                     {
@@ -7129,8 +7129,8 @@ namespace Oxide.Plugins
             public bool CheckPlaced = true;
             public bool EnableSaving = true;
             public bool Dlc = true;
-            public SkinsMode SkinsMode = SkinsMode.AllSkins;
-            public PasteErrorMode PasteErrorMode = PasteErrorMode.Stop;
+            public EmbeddedSkinsMode SkinsMode = EmbeddedSkinsMode.AllSkins;
+            public EmbeddedPasteErrorMode PasteErrorMode = EmbeddedPasteErrorMode.Stop;
 
             public bool Cancelled = false;
 
