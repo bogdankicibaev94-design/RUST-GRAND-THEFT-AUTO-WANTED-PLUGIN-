@@ -4,6 +4,7 @@ using Oxide.Ext.NoSteam.Patches;
 using Oxide.Ext.NoSteam.Utils;
 using Oxide.Ext.NoSteam.Utils.Steam;
 using Oxide.Ext.NoSteam.Utils.Steam.Steamworks;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 
@@ -31,6 +32,25 @@ namespace Oxide.Ext.NoSteam
             Harmony.DEBUG = false;
             HarmonyInstance = new Harmony("com.github.rust.nosteam");
             HarmonyInstance.PatchAll(Assembly.GetExecutingAssembly());
+        }
+
+        internal static bool IsSteamAuthBypassAllowed(ulong steamId)
+        {
+            if (Config.configData == null || string.IsNullOrWhiteSpace(Config.configData.SteamAuthBypassIDs))
+                return false;
+
+            string[] entries = Config.configData.SteamAuthBypassIDs.Split(
+                new char[] { ',', ';', ' ', '\r', '\n', '\t' },
+                StringSplitOptions.RemoveEmptyEntries);
+
+            foreach (string entry in entries)
+            {
+                ulong allowedId;
+                if (ulong.TryParse(entry, out allowedId) && allowedId == steamId)
+                    return true;
+            }
+
+            return false;
         }
 
         internal static int CountSteamPlayer()
@@ -85,7 +105,6 @@ namespace Oxide.Ext.NoSteam
                     break;
             }
 
-            // Ticket is a struct in this source; validate its byte payload instead of null-checking it.
             if (!authResult || steamTicket == null || steamTicket.Token == null || steamTicket.Token.Length == 0)
                 return false;
 
