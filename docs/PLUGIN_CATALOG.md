@@ -23,7 +23,7 @@ Scope: all 14 C# plugin files currently present in the repository.
 | `BerriesSkins` | 6.1.0 | Skin browser, search, filters, favorites and application | `/skin`, `/skins`, `/addskin` |
 | `BerriesStacksX2` | 1.0.0 | Stack-size changes | — |
 | `BerriesTestPlugins` | 1.3.0 | Temporary scientist suit and road-scan tests | `/btest` |
-| `BerriesWanted` | 39.1.0-beta6 (candidate) | Wanted-level system, driver-first native seats, sidecar passenger, Bradley spawn diagnostics, NPC navigation/physics recovery, road routing and UI; server-wide 200-entity cap | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
+| `BerriesWanted` | 39.1.0-beta7 (candidate) | Wanted-level system, native scientist AI recovery, capped reinforcement waves, bounded road routing, monument approach and vehicle cleanup | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
 
 ## Cross-plugin calls and relationships found
 
@@ -51,7 +51,7 @@ These are not automatically bugs; they are places to measure if server performan
 
 - **BerriesRacingCars:** a repeating `0.05s` timer for its vehicle tick.
 - **BerriesAdminOP:** a repeating `0.25s` timer for its admin/cheat tick.
-- **BerriesWanted:** repeating `0.25s`, `0.75s`, and `1s` timers for vehicle, NPC and wanted processing.
+- **BerriesWanted:** repeating `0.25s`, `1s`, and `2s` timers for vehicle, wanted and diagnostic processing.
 - **BerriesPurpleAmmo:** a repeating `0.5s` HUD update timer.
 
 Any optimization must preserve the plugin's current UI, commands, gameplay behavior and cleanup semantics unless the owner explicitly approves a behavior change.
@@ -73,6 +73,18 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 - **BerriesKits linkage:** its description says it stores scientist outfit profiles for Wanted divisions, but no direct Oxide plugin reference from `BerriesWanted` to `BerriesKits` was found in the current source snapshot. Do not assume the two are automatically integrated without checking the actual equip flow.
 - **BerriesBotsAndLoot behavior:** beyond loot cleanup and loot quantity changes, it initializes spawned `NPCPlayer` health to 110. This can affect NPCs spawned by other plugins, including Wanted-related NPCs, depending on their entity type and spawn lifecycle.
 - **Diagnostic plugins:** `BerriesRoadProbe` uses reflection to inspect road/monument internals. `BerriesTestPlugins` is a test utility that can spawn Arctic/Naval scientist suit tests and schedules cleanup. Keep these clearly identified as diagnostic/test tools when preparing a production deployment.
+
+## BerriesWanted 39.1.0-beta7 — native AI and server-load correction
+
+- Removed the repeating 0.75-second routine that re-enabled every scientist and repeatedly forced a BaseNavigator destination toward the player. After dismount, the plugin now restores the native brain/navigator and sets target memory once; native prefab AI is left to choose movement, combat and cover behavior.
+- NPC position-jump and return-to-spawn diagnostics remain, but run every 2 seconds and no longer issue navigation commands.
+- Reinforcement interval increased from 8 to 25 seconds. Added a 32-wanted-entity per-player ceiling while retaining the existing 200-entity server-wide ceiling; pending crew are checked before a vehicle is allowed to create its passengers.
+- Chase and return-route Dijkstra searches now stop once remaining nodes cannot improve the best known route. Nearest-road-node lookup avoids unnecessary square roots.
+- Return routes include a controlled final approach toward the selected monument perimeter, with slower final movement and a closer arrival threshold.
+- Wanted HUD and search-zone marker refreshes are throttled rather than destroying/recreating the full UI every second.
+- Returned/deliberately cleared vehicles have their fuel and engine inventories cleared before removal to reduce leftover component bags. Scripted vehicle cleanup no longer triggers the rocket explosion effect.
+- Added driver-decision, crew-cap and route-selection diagnostics so the next test can distinguish driver retention, capacity skips and the selected monument route.
+- **Source-level candidate only.** It has not been compiled against the live Rust server build. Check the server compiler before reloading; validate NPC response, RT approach and entity counts in-game.
 
 ## BerriesWanted 39.1.0-beta6 — NPC movement, Bradley and vehicle lifecycle candidate
 
