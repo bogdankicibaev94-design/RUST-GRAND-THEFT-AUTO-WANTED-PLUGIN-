@@ -108,7 +108,6 @@
     <Reference Include="Rust.Platform.Steam">
       <HintPath>$(RustManagedDir)\Rust.Platform.Steam.dll</HintPath>
     </Reference>
-    <Reference Include="Newtonsoft.Json"><HintPath>$(RustManagedDir)\Newtonsoft.Json.dll</HintPath></Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
