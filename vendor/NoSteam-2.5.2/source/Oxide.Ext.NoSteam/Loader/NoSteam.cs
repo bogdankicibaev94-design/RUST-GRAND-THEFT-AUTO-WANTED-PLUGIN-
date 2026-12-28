@@ -1,6 +1,7 @@
 using Oxide.Core;
 using Oxide.Core.Logging;
 using Oxide.Core.Plugins;
+using Oxide.Ext.NoSteam.Utils;
 using System;
 
 namespace Oxide.Ext.NoSteam.Loader
@@ -20,7 +21,7 @@ namespace Oxide.Ext.NoSteam.Loader
         {
             Output("[SteamIdentityBridge] Targeted Steam network-identity workaround" +
                 "\n Harmony: 2.3.1.1" +
-                "\n Allowlisted Steam IDs: " + (Utils.Config.configData == null ? "(config unavailable)" : Utils.Config.configData.SteamAuthBypassIDs) +
+                "\n Allowlisted Steam IDs: " + (Config.configData == null ? "(config unavailable)" : Utils.Config.configData.SteamAuthBypassIDs) +
                 "\n Native EAC remains enabled; server encryption and other Rust patches are unchanged.");
 
             try
