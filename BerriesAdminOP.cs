@@ -190,6 +190,11 @@ namespace Oxide.Plugins
                 return;
             }
             var list = GetSavedBuildings(p.userID);
+            if (list.Count >= 6)
+            {
+                SendReply(p, "<color=#ffcc66>Достигнут лимит: 6 сохранённых построек на игрока. Удали одну, чтобы сохранить новую.</color>");
+                return;
+            }
             string id = "berries_" + p.userID + "_" + (list.Count + 1);
             while (list.Contains(id)) id = "berries_" + p.userID + "_" + (list.Count + 2);
             object result = CopyPaste.Call("TryCopyFromSteamId", p.userID, id,
