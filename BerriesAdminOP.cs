@@ -1101,12 +1101,12 @@ namespace Oxide.Plugins
                 public bool Dlc { get; set; } = true;
 
                 [JsonProperty(PropertyName = "Skins (0=no skins, 1=all, 2=no paid skins, 3=allow specified only, 4=block specified only)")]
-                [DefaultValue((int)CopyPaste.SkinsMode.AllSkins)]
-                public int SkinsMode { get; set; } = (int)CopyPaste.SkinsMode.AllSkins;
+                [DefaultValue((int)SkinsMode.AllSkins)]
+                public int SkinsMode { get; set; } = (int)SkinsMode.AllSkins;
 
                 [JsonProperty(PropertyName = "When an entity fails to paste: (1=stop, 2=undo pasted, 3=continue)")]
-                [DefaultValue((int)CopyPaste.PasteErrorMode.Stop)]
-                public int PasteErrorMode { get; set; } = (int)CopyPaste.PasteErrorMode.Stop;
+                [DefaultValue((int)PasteErrorMode.Stop)]
+                public int PasteErrorMode { get; set; } = (int)PasteErrorMode.Stop;
 
                 [JsonProperty(PropertyName = "Specified Skins (skin id, like 2601577757, or item shortname for redirected skins, like hazmatsuit.spacesuit)")]
                 public List<object> SpecifiedSkins { get; set; } = new();
