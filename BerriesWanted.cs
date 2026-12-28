@@ -324,9 +324,6 @@ namespace Oxide.Plugins
                         cv.Route = null;
                         cv.RouteIndex = 0;
                         cv.StateTimer = 0f;
-                        cv.Route = null;
-                        cv.RouteIndex = 0;
-                        cv.StateTimer = 0f;
                         if (driverStays)
                         {
                             cv.State = 4;
