@@ -16,33 +16,25 @@ namespace Oxide.Ext.NoSteam.Patches
 {
     internal static class SteamPatch
     {
-       
         private static Dictionary<ulong, BeginAuthResult> StatusPlayers => Core.StatusPlayers;
 
         internal static void PatchSteamBeginPlayer()
         {
             var type = SteamworksLoader.Assembly.DefinedTypes.First(x => x.Name == "ISteamGameServer");
-
-            MethodBase OnBeginPlayerSeesion = type.GetDeclaredMethod("BeginAuthSession");
-
+            MethodBase onBeginPlayerSession = type.GetDeclaredMethod("BeginAuthSession");
             var harmonyMethod = new HarmonyMethod(typeof(SteamPlatformBeginPlayer2), "HarmonyPostfix");
-
-            Core.HarmonyInstance.Patch(OnBeginPlayerSeesion, null, harmonyMethod);
+            Core.HarmonyInstance.Patch(onBeginPlayerSession, null, harmonyMethod);
         }
 
         internal static void PatchSteamServerTags()
         {
             var type = SteamworksLoader.Assembly.DefinedTypes.First(x => x.Name == "SteamServer");
-
-            MethodBase set_GameTags = type.GetDeclaredMethod("set_GameTags");
-
+            MethodBase setGameTags = type.GetDeclaredMethod("set_GameTags");
             var harmonyMethod = new HarmonyMethod(typeof(SteamServerPatch3), "Prefix");
-
-            Core.HarmonyInstance.Patch(set_GameTags, harmonyMethod);
+            Core.HarmonyInstance.Patch(setGameTags, harmonyMethod);
         }
 
-        private static System.Random rnd = new System.Random();
-
+        private static readonly System.Random rnd = new System.Random();
         private static readonly Regex steamCountRegex = new Regex(@"cp*[0-9]+", RegexOptions.Compiled);
 
         internal static class SteamServerPatch3
@@ -51,10 +43,9 @@ namespace Oxide.Ext.NoSteam.Patches
             public static void Prefix(ref string value)
             {
                 int count = Core.CountSteamPlayer();
-
                 object intValue = Interface.CallHook("OnSetTagsCountPlayers", count);
 
-                if (intValue != null && intValue is int)
+                if (intValue is int)
                     count = (int)intValue;
 
                 if (Config.configData.fakePlayers.Enabled)
@@ -64,13 +55,9 @@ namespace Oxide.Ext.NoSteam.Patches
                 }
 
                 if (count >= Server.maxplayers)
-                {
                     count = Server.maxplayers - 1;
-                }
 
-                string strCount = "cp" + count;
-
-                value = steamCountRegex.Replace(value, strCount);
+                value = steamCountRegex.Replace(value, "cp" + count);
             }
         }
 
@@ -83,12 +70,7 @@ namespace Oxide.Ext.NoSteam.Patches
                 if (Rust.Defines.appID == 480)
                     return false;
 
-                if (Core.CheckIsSteamConnection(msg.connection) == false)
-                {
-                    return false;
-                }
-
-                return true;
+                return Core.CheckIsSteamConnection(msg.connection);
             }
         }
 
@@ -98,12 +80,7 @@ namespace Oxide.Ext.NoSteam.Patches
             [HarmonyPrefix]
             public static bool Prefix(ulong userId, string userName)
             {
-                if (Core.CheckIsSteamConnection(userId) == false)
-                {
-                    return false;
-                }
-
-                return true;
+                return Core.CheckIsSteamConnection(userId);
             }
         }
 
@@ -113,8 +90,11 @@ namespace Oxide.Ext.NoSteam.Patches
             [HarmonyPrefix]
             public static bool Prefix(ulong steamid, ulong ownerSteamID, AuthResponse response, ref bool __result)
             {
-                __result = true;
+                if (!Core.IsSteamAuthBypassAllowed(steamid))
+                    return true;
 
+                __result = true;
+                Logger.Print("NoSteam: bypassed Steam ValidateConnecting for allowlisted SteamID " + steamid + ".");
                 return false;
             }
         }
@@ -125,10 +105,7 @@ namespace Oxide.Ext.NoSteam.Patches
             [HarmonyPrefix]
             public static bool Prefix(ulong userId)
             {
-                bool result = true;
-
-                if (Core.CheckIsSteamConnection(userId) == false)
-                    result = false;
+                bool result = Core.CheckIsSteamConnection(userId);
 
                 if (StatusPlayers.ContainsKey(userId))
                     StatusPlayers.Remove(userId);
@@ -144,6 +121,31 @@ namespace Oxide.Ext.NoSteam.Patches
             public static void HarmonyPostfix(ulong userId, byte[] authToken, ref bool __result)
             {
                 Core.CheckServerParameters();
+
+                if (Core.IsSteamAuthBypassAllowed(userId))
+                {
+                    var allowedConnection = ConnectionAuth.m_AuthConnection.FirstOrDefault(x => x.userid == userId);
+                    if (allowedConnection == null)
+                    {
+                        __result = false;
+                        Logger.Print("NoSteam: allowlisted connection was not found for " + userId + ".");
+                        return;
+                    }
+
+                    // Only this configured SteamID bypasses the Steam ticket network-identity check.
+                    // EAC is deliberately left to Rust's original EACServer flow.
+                    allowedConnection.authStatusSteam = "ok";
+                    allowedConnection.authStatusNexus = "ok";
+                    allowedConnection.authStatusCentralizedBans = "ok";
+                    __result = true;
+
+                    object allowedReason = Interface.CallHook("OnBeginPlayerSession", allowedConnection, true);
+                    if (allowedReason != null)
+                        ConnectionAuth.Reject(allowedConnection, allowedReason.ToString(), null);
+
+                    Logger.Print("NoSteam: allowlisted SteamID " + userId + " passed the Steam network-identity bypass; EAC remains enabled.");
+                    return;
+                }
 
                 SteamTicket ticket;
 
@@ -168,17 +170,12 @@ namespace Oxide.Ext.NoSteam.Patches
                 if (Core.CheckIsValidConnection(userId, ticket) == false)
                 {
                     __result = false;
-
                     if (NoSteamExtension.DEBUG)
-                    {
                         Logger.Print("CheckIsValidConnection: " + userId);
-                    }
-
                     return;
                 }
 
-                bool IsLicense = ticket.clientVersion == SteamTicket.ClientVersion.Steam;
-
+                bool isLicense = ticket.clientVersion == SteamTicket.ClientVersion.Steam;
                 var connections = ConnectionAuth.m_AuthConnection;
                 var connection = connections.FirstOrDefault(x => x.userid == userId);
 
@@ -189,24 +186,15 @@ namespace Oxide.Ext.NoSteam.Patches
                     return;
                 }
 
-                // Rust's current Connection API has separate status fields per provider.
                 connection.authStatusSteam = "ok";
                 connection.authStatusEAC = "ok";
                 connection.authStatusNexus = "ok";
                 connection.authStatusCentralizedBans = "ok";
-
                 __result = true;
 
-                object reason = Interface.CallHook("OnBeginPlayerSession", connection, IsLicense);
-
-                if (reason == null)
-                {
-                    return;
-                }
-
-                ConnectionAuth.Reject(connection, reason.ToString(), null);
-
-                return;
+                object reason = Interface.CallHook("OnBeginPlayerSession", connection, isLicense);
+                if (reason != null)
+                    ConnectionAuth.Reject(connection, reason.ToString(), null);
             }
         }
 
@@ -215,19 +203,19 @@ namespace Oxide.Ext.NoSteam.Patches
             [HarmonyPostfix]
             public static void HarmonyPostfix(IntPtr pAuthTicket, int cbAuthTicket, SteamId steamID, ref BeginAuthResult __result)
             {
-                if (NoSteamExtension.DEBUG)
+                if (Core.IsSteamAuthBypassAllowed((ulong)steamID))
                 {
-                    Logger.Print("SteamPlatformBeginPlayer2: " + steamID + " " + __result);
+                    __result = BeginAuthResult.OK;
+                    Logger.Print("NoSteam: ignored Steam network-identity result for allowlisted SteamID " + steamID + ".");
                 }
 
-                if (StatusPlayers.ContainsKey(steamID) == false)
-                {
-                    StatusPlayers.Add(steamID, __result);
-                }
-                else
-                {
+                if (NoSteamExtension.DEBUG)
+                    Logger.Print("SteamPlatformBeginPlayer2: " + steamID + " " + __result);
+
+                if (StatusPlayers.ContainsKey(steamID))
                     StatusPlayers[steamID] = __result;
-                }
+                else
+                    StatusPlayers.Add(steamID, __result);
             }
         }
 
