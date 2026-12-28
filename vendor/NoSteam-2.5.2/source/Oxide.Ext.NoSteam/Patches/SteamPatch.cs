@@ -12,13 +12,13 @@ namespace Oxide.Ext.NoSteam.Patches
         {
             // The unused third Rust parameter is intentionally omitted from the Harmony signature.
             [HarmonyPrefix]
-            public static bool Prefix(ulong steamid, ref bool __result)
+            public static bool Prefix(ulong __0, ref bool __result)
             {
-                if (!Core.IsSteamAuthBypassAllowed(steamid))
+                if (!Core.IsSteamAuthBypassAllowed(__0))
                     return true;
 
                 __result = true;
-                Logger.Print("SteamIdentityBridge: skipped Steam ticket network-identity rejection for allowlisted SteamID " + steamid + ".");
+                Logger.Print("SteamIdentityBridge: skipped Steam ticket network-identity rejection for allowlisted SteamID " + __0 + ".");
                 return false;
             }
         }
@@ -28,16 +28,16 @@ namespace Oxide.Ext.NoSteam.Patches
         {
             // Only the allowlisted account is changed. All other accounts keep Rust's original result.
             [HarmonyPostfix]
-            public static void HarmonyPostfix(ulong userId, ref bool __result)
+            public static void HarmonyPostfix(ulong __0, ref bool __result)
             {
-                if (!Core.IsSteamAuthBypassAllowed(userId))
+                if (!Core.IsSteamAuthBypassAllowed(__0))
                     return;
 
-                var connection = ConnectionAuth.m_AuthConnection.FirstOrDefault(x => x.userid == userId);
+                var connection = ConnectionAuth.m_AuthConnection.FirstOrDefault(x => x.userid == __0);
                 if (connection == null)
                 {
                     __result = false;
-                    Logger.Print("SteamIdentityBridge: allowlisted connection was not found for " + userId + ".");
+                    Logger.Print("SteamIdentityBridge: allowlisted connection was not found for " + __0 + ".");
                     return;
                 }
 
@@ -55,7 +55,7 @@ namespace Oxide.Ext.NoSteam.Patches
                     return;
                 }
 
-                Logger.Print("SteamIdentityBridge: Steam auth bypass applied to " + userId + "; native EAC remains enabled.");
+                Logger.Print("SteamIdentityBridge: Steam auth bypass applied to " + __0 + "; native EAC remains enabled.");
             }
         }
     }
