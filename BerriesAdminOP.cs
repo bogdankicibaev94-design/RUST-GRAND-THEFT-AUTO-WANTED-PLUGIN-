@@ -55,7 +55,7 @@ namespace Oxide.Plugins
  * 
  */
 
-    [Info("BerriesAdminOP", "HyperX", "27.4.0-beta2")]
+    [Info("BerriesAdminOP", "HyperX", "27.4.0-beta3")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
@@ -835,7 +835,7 @@ namespace Oxide.Plugins
 
             var ac = GetActCfg(tab, btn);
 
-            float now = Time.realtimeSinceStartup;
+            float now = UnityEngine.Time.realtimeSinceStartup;
             float last;
             if (_lastActionTime.TryGetValue(p.userID, out last) && now - last < 0.25f)
                 return;
