@@ -186,7 +186,9 @@ The following changes are committed on `fix/wanted-npc-navrestore-v40` as a draf
 
 ## Session password access update — candidate
 
-- `BerriesOwnerAuth.cs` 1.0.0: shared in-memory session authentication for the OP panel and loadout manager; first-load password is generated randomly, stored as PBKDF2 hash + salt, and printed once to the server console. Five failed attempts trigger a two-minute per-player cooldown. Sessions are cleared on disconnect and plugin unload.
+- `BerriesOwnerAuth.cs` 1.0.1: shared in-memory session authentication for the OP panel and loadout manager; first-load password is generated randomly, stored as PBKDF2 hash + salt, and printed once to the server console. Five failed attempts trigger a two-minute per-player cooldown. Sessions are cleared on disconnect and plugin unload.
 - `BerriesAdminOP.cs` 27.1.1: `/op` prompts for the shared password; all OP-panel UI console endpoints require an authenticated session. The separate `CanHackCrate` owner-ID hook and unrelated chat/admin commands are intentionally unchanged.
 - `BerriesLoadouts.cs` 1.0.5: `/loadouts`, middle-mouse access, save/load UI actions, and private save/load methods require the same authenticated session. The session expires when the player disconnects.
 - This is a source-level candidate only. It has not been compiled or run on the user's Rust server. Load the auth plugin before the two dependent plugins and confirm the generated password in the server console before testing.
+
+- `BerriesCore.cs` 4.1.2: `/info` and welcome text now describe password-protected OP-panel/loadout access instead of SteamID-only access.
