@@ -4,9 +4,10 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesSkills", "HyperX", "6.1.0")]
+    [Info("BerriesSkills", "HyperX", "6.1.1")]
     public class BerriesSkills : RustPlugin
     {
+        private const ulong OwnerUserId = 76561199705997204UL;
         private const string SkillUI = "Berries_Skills_UI";
         private Dictionary<ulong, PlayerData> _data = new Dictionary<ulong, PlayerData>();
         private Dictionary<ulong, int> _tab = new Dictionary<ulong, int>();
@@ -49,7 +50,14 @@ namespace Oxide.Plugins
             int r = GetSkill(p.userID, "regen"); if (r > 0) { p.metabolism.calories.Add(r * 4f); p.metabolism.hydration.Add(r * 4f); }
         }
         [ChatCommand("st")] private void CmdST(BasePlayer p, string c, string[] a) { PlayFx(p, "assets/bundled/prefabs/fx/notice/loot.drag.grab.fx.prefab"); DrawUI(p, true); }
-        [ChatCommand("stgive")] private void CmdGive(BasePlayer p, string c, string[] a) { if (p.IsAdmin) { GetData(p.userID).Points += 15; PlayFx(p, "assets/prefabs/deployable/research table/effects/research-success.prefab"); SendReply(p, "<color=#FF2A42>[Berries Skills]</color> Выдано 15 очков навыков!"); } }
+        [ChatCommand("stgive")]
+        private void CmdGive(BasePlayer p, string c, string[] a)
+        {
+            if (p == null || p.userID != OwnerUserId) return;
+            GetData(p.userID).Points += 15;
+            PlayFx(p, "assets/prefabs/deployable/research table/effects/research-success.prefab");
+            SendReply(p, "<color=#FF2A42>[Berries Skills]</color> Выдано 15 очков навыков!");
+        }
         [ConsoleCommand("berries.closeskill")] private void CmdClose(ConsoleSystem.Arg arg) { var p = arg.Player(); if (p != null) { PlayFx(p, "assets/bundled/prefabs/fx/notice/loot.drag.drop.fx.prefab"); CuiHelper.DestroyUi(p, SkillUI); } }
         [ConsoleCommand("berries.skilltab")] private void CmdTab(ConsoleSystem.Arg arg) { var p = arg.Player(); if (p != null && arg.Args != null && int.TryParse(arg.Args[0], out int t)) { _tab[p.userID] = (t + 4) % 4; PlayFx(p, "assets/bundled/prefabs/fx/notice/loot.drag.grab.fx.prefab"); DrawUI(p, true); } }
         [ConsoleCommand("berries.skillreset")] private void CmdReset(ConsoleSystem.Arg arg) { var p = arg.Player(); if (p == null) return; var d = GetData(p.userID); int refPts = 0; foreach (var kv in d.Skills) refPts += kv.Value; d.Skills.Clear(); d.Points += refPts; PlayFx(p, "assets/prefabs/locks/keypad/effects/lock.code.denied.prefab"); DrawUI(p, false); }
