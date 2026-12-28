@@ -145,7 +145,25 @@ namespace Oxide.Ext.NoSteam.Patches
             {
                 Core.CheckServerParameters();
 
-                var ticket = new SteamTicket(authToken);
+                SteamTicket ticket;
+
+                try
+                {
+                    if (authToken == null || authToken.Length == 0)
+                    {
+                        __result = false;
+                        Logger.Print("NoSteam: empty authentication ticket for " + userId);
+                        return;
+                    }
+
+                    ticket = new SteamTicket(authToken);
+                }
+                catch (Exception ex)
+                {
+                    __result = false;
+                    Logger.Print("NoSteam: ticket parsing failed for " + userId + ": " + ex.Message);
+                    return;
+                }
 
                 if (Core.CheckIsValidConnection(userId, ticket) == false)
                 {

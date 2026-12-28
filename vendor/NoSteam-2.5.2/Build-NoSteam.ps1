@@ -13,10 +13,32 @@ Write-Host "========== NoSteam 2.5.3 — LOCAL BUILD =========="
 if (!(Test-Path -LiteralPath $project)) {
     throw "Project file not found: $project"
 }
-foreach ($name in @("Assembly-CSharp.dll", "Assembly-CSharp-firstpass.dll", "0Harmony.dll", "Rust.Platform.Steam.dll")) {
-    if (!(Test-Path -LiteralPath (Join-Path $managed $name))) {
-        throw "Required server assembly is missing: $name"
+
+# Verify every explicit server-assembly reference before invoking MSBuild.
+$projectText = Get-Content -LiteralPath $project -Raw
+$hintMatches = [regex]::Matches($projectText, '<HintPath>(.*?)</HintPath>')
+$missing = @()
+foreach ($match in $hintMatches) {
+    $hint = $match.Groups[1].Value.Replace('$(RustManagedDir)', $managed)
+    if (![System.IO.Path]::IsPathRooted($hint)) {
+        $hint = [System.IO.Path]::GetFullPath((Join-Path $projectDir $hint))
     }
+    if (!(Test-Path -LiteralPath $hint)) {
+        $missing += $hint
+    }
+}
+if ($missing.Count -gt 0) {
+    Write-Host "Missing referenced assemblies:" -ForegroundColor Red
+    $missing | ForEach-Object { Write-Host " - $_" }
+    throw "Some project references are missing. No build was started and server files were not changed."
+}
+
+# Catch legacy API references before compilation.
+$legacy = Get-ChildItem -LiteralPath $projectDir -Filter "*.cs" -Recurse |
+    Select-String -Pattern 'using Harmony;|HarmonyInstance\.Create|Server\.secure|\.authStatus\s*='
+if ($legacy) {
+    $legacy | ForEach-Object { Write-Host $_.ToString() }
+    throw "Legacy API references remain in the source tree."
 }
 
 $msbuild = $null
