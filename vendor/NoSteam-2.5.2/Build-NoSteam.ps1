@@ -18,8 +18,9 @@ if (!(Test-Path -LiteralPath $project)) {
 $projectText = Get-Content -LiteralPath $project -Raw
 $hintMatches = [regex]::Matches($projectText, '<HintPath>(.*?)</HintPath>')
 $missing = @()
+$macro = [string]([char]36) + "(RustManagedDir)"
 foreach ($match in $hintMatches) {
-    $hint = $match.Groups[1].Value.Replace('$(RustManagedDir)', $managed)
+    $hint = $match.Groups[1].Value.Replace($macro, $managed)
     if (![System.IO.Path]::IsPathRooted($hint)) {
         $hint = [System.IO.Path]::GetFullPath((Join-Path $projectDir $hint))
     }
