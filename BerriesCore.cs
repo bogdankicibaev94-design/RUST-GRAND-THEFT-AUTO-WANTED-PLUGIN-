@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesCore", "HyperX", "4.1.0")]
+    [Info("BerriesCore", "HyperX", "4.1.1")]
     [Description("Berries server welcome, live server information, PvE protection and x3 gathering.")]
     public class BerriesCore : RustPlugin
     {
