@@ -1427,8 +1427,8 @@ namespace Oxide.Plugins
                 }
 
                 for (int i = 0; i < selectedSeats.Count; i++)
-                {}
-                    if (GetTotalWantedEntityCount() >= MaxWantedEntities) break;
+                {
+                    if (GetTotalWantedEntityCount() >= MaxWantedEntities || s.Squad.Count >= MaxWantedEntitiesPerPlayer) break;
                     var seat = selectedSeats[i];
                     var mount = seat.Mount;
                     if (mount == null || mount.IsDestroyed || mount.GetMounted() != null) continue;
