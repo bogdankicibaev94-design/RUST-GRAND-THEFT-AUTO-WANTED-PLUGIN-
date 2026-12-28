@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesOwnerAuth", "HyperX", "1.0.0")]
+    [Info("BerriesOwnerAuth", "HyperX", "1.0.1")]
     [Description("Session password authentication for the Berries OP panel and loadout manager")]
     public class BerriesOwnerAuth : RustPlugin
     {
@@ -156,13 +156,13 @@ namespace Oxide.Plugins
         }
 
         [HookMethod("IsAuthenticated")]
-        public bool IsAuthenticated(BasePlayer player)
+        private bool IsAuthenticated(BasePlayer player)
         {
             return player != null && player.IsConnected && _authorized.Contains(player.userID);
         }
 
         [HookMethod("OpenPrompt")]
-        public void OpenPrompt(BasePlayer player, string target)
+        private void OpenPrompt(BasePlayer player, string target)
         {
             if (player == null || !player.IsConnected)
                 return;
@@ -328,8 +328,7 @@ namespace Oxide.Plugins
                 return;
 
             _authorized.Remove(player.userID);
-            _failedAttempts.Remove(player.userID);
-            _blockedUntil.Remove(player.userID);
+            // Keep failed-attempt and cooldown state across reconnects.
             _pendingTarget.Remove(player.userID);
             CuiHelper.DestroyUi(player, UiName);
         }
