@@ -603,7 +603,11 @@ namespace Oxide.Plugins
             spawnPosition = Vector3.zero;
             spawnRotation = Quaternion.identity;
             if (target == null || !target.IsConnected) return false;
-            if (!_roadGraphReady) BuildRoadGraph();
+            if (!_roadGraphReady && Time.realtimeSinceStartup >= _nextRoadGraphRetry)
+            {
+                _nextRoadGraphRetry = Time.realtimeSinceStartup + 15f;
+                BuildRoadGraph();
+            }
             if (!_roadGraphReady || _roadNodes.Count == 0)
             {
                 Puts($"[BerriesWanted v39.1][ROAD_SPAWN_WAIT] type={vehicleType}; road graph is not ready, off-road fallback is disabled.");
