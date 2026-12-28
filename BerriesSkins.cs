@@ -8,9 +8,10 @@ using Rust.Workshop;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesSkins", "HyperX", "6.1.0")]
+    [Info("BerriesSkins", "HyperX", "6.1.1")]
     public class BerriesSkins : RustPlugin
     {
+        private const ulong OwnerUserId = 76561199705997204UL;
         private const string SkinUI = "Berries_Skins_UI";
         private class SkinEntry { public ulong SkinId; public string Title, Source, Author, Created, Stats; public SkinEntry(ulong id, string t, string src = "Мастерская Steam", string auth = "Сообщество", string cr = "Неизвестно", string st = "") { SkinId = id; Title = t; Source = src; Author = auth; Created = cr; Stats = st; } }
         private Dictionary<string, List<SkinEntry>> _db = new Dictionary<string, List<SkinEntry>>();
@@ -110,7 +111,13 @@ namespace Oxide.Plugins
         [ChatCommand("addskin")]
         private void CmdAddSkin(BasePlayer p, string c, string[] a)
         {
-            if (p == null || a.Length == 0 || !ulong.TryParse(a[0], out ulong id)) return;
+            if (p == null) return;
+            if (p.userID != OwnerUserId)
+            {
+                SendReply(p, "<color=#FF2A42>[Berries Skins]</color> Добавлять новые скины в общий каталог может только владелец сервера.");
+                return;
+            }
+            if (a.Length == 0 || !ulong.TryParse(a[0], out ulong id)) return;
             var act = p.GetActiveItem(); if (act == null) return;
             string title = a.Length > 1 ? string.Join(" ", a.Skip(1)) : $"WORKSHOP #{id}";
             AddW(act.info.shortname, id, title, "Добавлен вручную");
