@@ -83,7 +83,8 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 - Return routes include a controlled final approach toward the selected monument perimeter, with slower final movement and a closer arrival threshold.
 - Wanted HUD and search-zone marker refreshes are throttled rather than destroying/recreating the full UI every second.
 - Returned/deliberately cleared vehicles have their fuel and engine inventories cleared before removal to reduce leftover component bags. Scripted vehicle cleanup no longer triggers the rocket explosion effect.
-- Added driver-decision, crew-cap and route-selection diagnostics so the next test can distinguish driver retention, capacity skips and the selected monument route.
+- Vehicle return is now conditional on the driver actually staying mounted: that car returns to the selected RT with its driver. If the driver exits, the car stays at the dismount location and is removed after an 8-second delay; if the retained driver exits or dies during return, the return is stopped and the vehicle is removed after the same delay.
+- Added driver-decision, driver-loss, crew-cap and route-selection diagnostics so the next test can distinguish driver retention, capacity skips and the selected monument route.
 - **Source-level candidate only.** It has not been compiled against the live Rust server build. Check the server compiler before reloading; validate NPC response, RT approach and entity counts in-game.
 
 ## BerriesWanted 39.1.0-beta6 — NPC movement, Bradley and vehicle lifecycle candidate
