@@ -9,6 +9,7 @@ namespace Oxide.Plugins
     {
         private const string WelcomeUI = "Berries_Welcome_UI";
         private const string PublicConnectAddress = "edu-rewrite.tun.ply.gg:53520";
+        private int _sectionId;
 
         private readonly string[] _joinMsgs =
         {
@@ -55,7 +56,7 @@ namespace Oxide.Plugins
 
             return
                 "<b>СЕРВЕР:</b> " + serverName + "\n" +
-                "<b>ОНЛАЙН:</b> " + online + "/" + maxPlayers + "     <b>КАРТА:</b> Procedural • " + mapSize + " м\n" +
+                "<b>ОНЛАЙН:</b> " + online + "/" + maxPlayers + "     <b>РАЗМЕР МИРА:</b> " + mapSize + " м\n" +
                 "<b>ПОРТЫ:</b> игровой " + gamePort + " UDP • query " + queryPort + " UDP\n" +
                 "<b>ПОДКЛЮЧЕНИЕ:</b> F1 → <color=#9BE7A4>connect " + PublicConnectAddress + "</color>\n" +
                 "<b>РЕЖИМ:</b> PvE — урон между игроками блокируется; чужие принадлежащие игрокам постройки защищены.";
@@ -66,6 +67,7 @@ namespace Oxide.Plugins
             if (p == null || !p.IsConnected) return;
 
             CuiHelper.DestroyUi(p, WelcomeUI);
+            _sectionId = 0;
             var ui = new CuiElementContainer();
 
             ui.Add(new CuiPanel
@@ -126,7 +128,7 @@ namespace Oxide.Plugins
 
         private void AddSection(CuiElementContainer ui, string parent, string title, string body, string min, string max)
         {
-            string panel = parent + "_" + title.GetHashCode().ToString();
+            string panel = parent + "_Section_" + (++_sectionId).ToString();
             ui.Add(new CuiPanel
             {
                 Image = { Color = "0.11 0.11 0.14 0.97" },
