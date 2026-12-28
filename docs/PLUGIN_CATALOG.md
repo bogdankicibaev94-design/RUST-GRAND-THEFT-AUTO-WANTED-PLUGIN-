@@ -12,23 +12,24 @@ Scope: all 14 C# plugin files currently present in the repository.
 |---|---:|---|---|
 | `BerriesAdminOP` | 27.1.0-beta4 | Admin/OP interface, actions and server controls | `/op` |
 | `BerriesBotsAndLoot` | 1.0.0 | Bot/entity and loot behavior hooks | — |
-| `BerriesCore` | 4.0.0 | Core player welcome/info behavior and gather-related hooks | `/info` |
+| `BerriesCore` | 4.1.0 (candidate) | Accurate live server information, welcome UI, PvE protection and x3 gather hooks | `/info` |
 | `BerriesDungeonsAndQoL` | 6.0.0 | Backpack, home points and building removal workflow | `/bp`, `/sethome`, `/home`, `/remove` |
-| `BerriesKits` | 1.0.0 | Scientist outfit/kit profiles used for Wanted divisions | `/bkits` |
-| `BerriesLoadouts` | 1.0.3 | Player outfit and armor preset manager | `/loadouts` |
-| `BerriesPurpleAmmo` | 2.0.0 | Purple-ammo behavior and HUD updates | `/purp` |
-| `BerriesRacingCars` | 3.0.0 | Racing/super-car controls and vehicle behavior | `/cam`, `/race`, `/carup`, `/carchair`, `/racecar` |
-| `BerriesRoadProbe` | 1.3.0 | Road endpoint connectivity and monument diagnostics | `/roadprobe` |
-| `BerriesSkills` | 6.1.0 | Independent player skill/progression system | `/st`, `/stgive` |
-| `BerriesSkins` | 6.1.0 | Skin browser, search, filters, favorites and application | `/skin`, `/skins`, `/addskin` |
+| `BerriesKits` | 1.0.1 (candidate) | Owner-only scientist outfit profile editor for Wanted divisions | `/bkits` (owner only) |
+| `BerriesLoadouts` | 1.0.4 (candidate) | Owner-only outfit/armor presets; chat, middle-mouse and direct console actions restricted to owner | `/loadouts` (owner only; middle-mouse owner only) |
+| `BerriesPurpleAmmo` | 2.0.1 (candidate) | Owner-only purple explosive-ammo test ability and HUD | `/purp` (owner only) |
+| `BerriesRacingCars` | 3.1.0 (candidate) | Racing/super-car controls; owner-only grants; car owner/owner-only vehicle modifications | `/cam`, `/race` (owner only), `/carup`, `/carchair` (car owner or server owner), `/racecar` (owner only) |
+| `BerriesRoadProbe` | 1.3.1 (candidate) | Owner-only road endpoint connectivity and monument diagnostics | `/roadprobe` (owner only) |
+| `BerriesSkills` | 6.1.1 (candidate) | Player skill/progression; skill-point grant restricted to server owner | `/st`, `/stgive` (owner only) |
+| `BerriesSkins` | 6.1.1 (candidate) | Public skin browser/apply; shared catalogue editing restricted to owner | `/skin`, `/skins`, `/addskin` (owner only) |
 | `BerriesStacksX2` | 1.0.0 | Stack-size changes | — |
-| `BerriesTestPlugins` | 1.3.0 | Temporary scientist suit and road-scan tests | `/btest` |
-| `BerriesWanted` | 39.1.0-beta8 (candidate) | Wanted-level system, road-only vehicle spawning, native scientist navigation recovery, idle/teleport cleanup and bounded road routing | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
+| `BerriesTestPlugins` | 1.3.1 (candidate) | Owner-only temporary scientist suit and road-scan tests | `/btest` (owner only) |
+| `BerriesWanted` | 39.1.0-beta9 (candidate) | Wanted system, road-only vehicle spawning, native NPC navigation recovery, idle/teleport cleanup, owner-only manual wanted and low-tier wanted-NPC corpse loot | `/wanted` (owner only), `/nowanted`, `/togglewanted`, `/clearwanted` |
 
 ## Cross-plugin calls and relationships found
 
 - **BerriesAdminOP → BerriesSkins:** the OP interface directly runs `oxide.load BerriesSkins` and `oxide.unload BerriesSkins`.
 - **BerriesAdminOP → other command entry points:** it invokes `/skin`, `/carchair`, and `/clearwanted` through client chat commands. These correspond to the Skins, RacingCars, and Wanted workflows in this repository.
+- The administrative identity used by the current owner-only candidate gates is SteamID `76561199705997204` (literal constant in source).
 - No explicit Oxide `[PluginReference]` declarations were found in the current source set.
 - **BerriesSkills is separate from BerriesSkins.** It is its own progression/skill system.
 
@@ -161,3 +162,24 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 - The return-to-monument route is held until every passenger has been confirmed dismounted. Failed dismounts are retried while the vehicle remains stopped.
 - The existing road graph, chase route construction, waypoint steering, and destination selection were intentionally not rewritten in this candidate.
 - **Not yet compiled or runtime-tested** against the live server. Treat as a test candidate only; do not replace the live plugin until Oxide compilation and in-game validation succeed.
+
+
+## Berries server hardening — owner-only candidate set
+
+The following changes are committed on `fix/wanted-npc-navrestore-v40` as a draft candidate. They are source-level changes and have **not** been compiled against the live server assemblies or tested in-game.
+
+- **Owner-only control identity:** sensitive actions use the server owner's SteamID constant `76561199705997204`, not merely the generic admin flag. The existing `BerriesAdminOP` panel was already restricted to that ID on every visible UI and action command.
+- **Wanted manual control:** `/wanted` is restricted to the owner. Normal Wanted progression from in-game NPC kill events remains automatic; `/nowanted`, `/togglewanted` and `/clearwanted` still manage only the caller's own Wanted state.
+- **Wanted NPC corpse loot:** Wanted-created NPC IDs are tracked. Their corpse loot is sanitized after population: only a small low-tier weapon list is retained (`pistol.eoka`, `pistol.revolver`, `shotgun.waterpipe`, `bow.hunting`, `crossbow`, `knife.bone`, `machete`, `salvaged.sword`), along with low-tier ammo whitelist. High-tier weapons such as AK/LR/MP5 and other unapproved weapon-category items are removed from Wanted NPC corpses. Ordinary world NPCs and ordinary loot containers are not intentionally targeted. The hook/timing must be confirmed on the live Rust build.
+- **Loadout duplication surface:** `BerriesLoadouts` middle-mouse shortcut (`BUTTON.FIRE_THIRD`), `/loadouts`, UI console actions, and internal save/load methods now all require the owner's SteamID. Non-owner players cannot access outfit save/restore through those plugin entry points.
+- **Shared item/catalog grants:** `/purp`, `/race`, `/stgive` and `/addskin` are owner-only. Public skin browsing/application remains available. `/carup` and `/carchair` require either server owner or the modular-car owner; `/racecar` remains server-owner-only; `/cam` remains public.
+- **Scientist profile editor and diagnostics:** `/bkits`, its profile UI/capture/apply commands, `/btest` and `/roadprobe` are restricted to the owner.
+- **Welcome /info:** `BerriesCore /info` is rebuilt to show live hostname, online/max player count, world size, server game/query ports, the verified public Playit connect endpoint, and the actual repository commands/features. It no longer advertises a public `/kit` command or a six-slot / 18-slot loadout/backpack feature that is not present in the source.
+- **Unchanged player features:** `/st`, `/skin`, `/skins`, `/home`, `/sethome`, `/bp`, `/remove` and `/cam` remain available to regular players subject to the existing ownership behavior in the source.
+
+### Deployment and remaining verification
+
+- The patch changes C# source only. No live `oxide/data` files, player data, server configuration, RCON settings, or Rust user/group files are changed by these commits.
+- The live Rust `users.cfg` (`ownerid` / `moderatorid`) and uMod `oxide/users.json` / `oxide/groups.json` have **not** yet been audited from the running server. These must be checked separately before considering administrative access fully verified.
+- Compile all changed plugins using the exact server's `o.reload PluginName` commands and inspect the server compiler output. Runtime tests must verify: owner allowed/non-owner denied for each protected command; non-owner cannot open loadout with middle mouse or direct console; a Wanted corpse does not retain AK/LR/MP5/other unapproved weapons; normal NPC and world container loot is unchanged; `/info` reflects current settings.
+- This remains a draft candidate until these checks pass.
