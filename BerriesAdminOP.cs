@@ -240,8 +240,7 @@ namespace Oxide.Plugins
                 SendReply(p, "<color=#ffcc66>Достигнут лимит: 6 сохранённых построек на игрока. Удали одну, чтобы сохранить новую.</color>");
                 return;
             }
-            string id = "berries_" + p.userID + "_" + (list.Count + 1);
-            while (list.Contains(id)) id = "berries_" + p.userID + "_" + (list.Count + 2);
+            string id = "berries_" + p.userID + "_" + Guid.NewGuid().ToString("N");
             object result = TryCopyFromSteamId(p.userID, id,
                 new string[] { "method", "building", "radius", "3", "share", "false" },
                 new System.Action(() =>
@@ -272,7 +271,7 @@ namespace Oxide.Plugins
             if (index < 0 || index >= list.Count) return;
             Vector3 position = p.transform.position + p.eyes.HeadForward() * 5f;
             position.y = TerrainMeta.HeightMap.GetHeight(position);
-            object result = TryPasteFromVector3(position, p.eyes.rotation.eulerAngles.y * Mathf.Deg2Rad,
+            object result = TryPasteFromPlayerVector3(p, position, p.eyes.rotation.eulerAngles.y * Mathf.Deg2Rad,
                 list[index], new string[] { "blockcollision", "3", "autoheight", "true", "stability", "true", "inventories", "false", "auth", "true" });
             if (result is string) SendReply(p, "<color=#ff6464>Не удалось установить: " + result.ToString() + "</color>");
             else SendReply(p, "<color=#8ee6a5>Запрос на установку отправлен.</color>");
@@ -1400,6 +1399,15 @@ namespace Oxide.Plugins
         {
             return TryPaste(pos, filename, _consolePlayer, rotationCorrection, args, callback: callback,
                 callbackSpawned: callbackSpawned, loopMode: loopMode).Item1;
+        }
+
+        private object TryPasteFromPlayerVector3(BasePlayer player, Vector3 pos, float rotationCorrection,
+            string filename, string[] args, Action callback = null, Action<BaseEntity> callbackSpawned = null)
+        {
+            if (player == null)
+                return Lang("NOT_FOUND_PLAYER");
+            return TryPaste(pos, filename, player.IPlayer, rotationCorrection, args,
+                callback: callback, callbackSpawned: callbackSpawned).Item1;
         }
 
         private ValueTuple<object, Action> TryPasteFromVector3Cancellable(Vector3 pos, float rotationCorrection,
