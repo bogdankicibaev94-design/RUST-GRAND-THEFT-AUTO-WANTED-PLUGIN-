@@ -6,10 +6,97 @@ using UnityEngine;
 using Random = UnityEngine.Random;
 namespace Oxide.Plugins
 {
-    [Info("BerriesAdminOP", "HyperX", "27.2.0-beta1")]
+    [Info("BerriesAdminOP", "HyperX", "27.2.0-beta2")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
+        private const ulong OwnerSteamId = 76561199705997204UL;
+        private const string OpAccessDataFile = "BerriesAdminOP_Access";
+        private HashSet<ulong> _opAccess = new HashSet<ulong>();
+
+        private bool HasOpAccess(ulong userId)
+        {
+            return userId == OwnerSteamId || _opAccess.Contains(userId);
+        }
+
+        private void LoadOpAccess()
+        {
+            try
+            {
+                var saved = Interface.Oxide.DataFileSystem.ReadObject<HashSet<ulong>>(OpAccessDataFile);
+                _opAccess = saved ?? new HashSet<ulong>();
+                _opAccess.Remove(OwnerSteamId);
+            }
+            catch (System.Exception ex)
+            {
+                _opAccess = new HashSet<ulong>();
+                PrintWarning("Не удалось загрузить список доступа OP: " + ex.Message);
+            }
+        }
+
+        private void SaveOpAccess()
+        {
+            try
+            {
+                Interface.Oxide.DataFileSystem.WriteObject(OpAccessDataFile, _opAccess);
+            }
+            catch (System.Exception ex)
+            {
+                PrintError("Не удалось сохранить список доступа OP: " + ex.Message);
+            }
+        }
+
+        [ChatCommand("opgrant")]
+        private void CmdOpGrant(BasePlayer p, string command, string[] args)
+        {
+            if (p == null || p.userID != OwnerSteamId)
+                return;
+
+            ulong targetId;
+            if (args == null || args.Length != 1 || !ulong.TryParse(args[0], out targetId) || args[0].Length != 17)
+            {
+                SendReply(p, "Использование: /opgrant <SteamID64>");
+                return;
+            }
+
+            if (targetId == OwnerSteamId || !_opAccess.Add(targetId))
+            {
+                SendReply(p, "Этот игрок уже имеет доступ OP либо это владелец сервера.");
+                return;
+            }
+
+            SaveOpAccess();
+            SendReply(p, "Доступ к Berries OP выдан SteamID " + targetId + ". Игроку нужно написать /op.");
+            var target = BasePlayer.FindByID(targetId);
+            if (target != null && target.IsConnected)
+                SendReply(target, "Вам выдан доступ к Berries OP. Напишите /op.");
+        }
+
+        [ChatCommand("oprevoke")]
+        private void CmdOpRevoke(BasePlayer p, string command, string[] args)
+        {
+            if (p == null || p.userID != OwnerSteamId)
+                return;
+
+            ulong targetId;
+            if (args == null || args.Length != 1 || !ulong.TryParse(args[0], out targetId) || args[0].Length != 17)
+            {
+                SendReply(p, "Использование: /oprevoke <SteamID64>");
+                return;
+            }
+
+            if (!_opAccess.Remove(targetId))
+            {
+                SendReply(p, "У этого SteamID нет отдельного доступа OP.");
+                return;
+            }
+
+            SaveOpAccess();
+            var target = BasePlayer.FindByID(targetId);
+            if (target != null && target.IsConnected)
+                CuiHelper.DestroyUi(target, OpUI);
+            SendReply(p, "Доступ к Berries OP отозван у SteamID " + targetId + ".");
+        }
         private class ActCfg
         {
             public int Count = 1, Duration = 8, Power = 1, Speed = 45, ModeA = 0, ModeB = 0;
@@ -26,6 +113,7 @@ namespace Oxide.Plugins
 
         private void Init()
         {
+            LoadOpAccess();
             try
             {
                 var saved = Interface.Oxide.DataFileSystem.ReadObject<Dictionary<string, ActCfg>>(SettingsDataFile);
@@ -60,7 +148,7 @@ namespace Oxide.Plugins
             }
         }
 
-        private void OnServerSave() => SaveActCfg();
+        private void OnServerSave() { SaveActCfg(); SaveOpAccess(); }
         private HashSet<ulong> _noclipEnabled = new HashSet<ulong>();
         private HashSet<ulong> _cAmmo = new HashSet<ulong>(), _cBreak = new HashSet<ulong>(), _cSpeed = new HashSet<ulong>(), _cDmg5 = new HashSet<ulong>(), _cDmg50 = new HashSet<ulong>(), _cFarm = new HashSet<ulong>(), _cGhost = new HashSet<ulong>(), _cStats = new HashSet<ulong>(), _cJump = new HashSet<ulong>();
         private ActCfg GetActCfg(int t, int b)
@@ -166,13 +254,13 @@ namespace Oxide.Plugins
         {
             ClearTrackedEntities();
         }
-        [ChatCommand("op")] private void CmdOp(BasePlayer p, string c, string[] a) { if (p != null && p.userID == 76561199705997204) DrawOp(p); }
+        [ChatCommand("op")] private void CmdOp(BasePlayer p, string c, string[] a) { if (p != null && HasOpAccess(p.userID)) DrawOp(p); }
         [ConsoleCommand("berries.optab")]
         private void CmdTab(ConsoleSystem.Arg arg)
         {
             var p = arg.Player();
             int tab;
-            if (p == null || p.userID != 76561199705997204 || arg.Args == null ||
+            if (p == null || !HasOpAccess(p.userID) || arg.Args == null ||
                 arg.Args.Length != 1 || !int.TryParse(arg.Args[0], out tab) || tab < 0 || tab >= 13)
                 return;
 
@@ -183,7 +271,7 @@ namespace Oxide.Plugins
         [ConsoleCommand("berries.opcfg")]
         private void CmdCfg(ConsoleSystem.Arg arg)
         {
-            var p = arg.Player(); if (p == null || p.userID != 76561199705997204 || arg.Args == null || arg.Args.Length != 2) return;
+            var p = arg.Player(); if (p == null || !HasOpAccess(p.userID) || arg.Args == null || arg.Args.Length != 2) return;
             int k, v;
             if (!int.TryParse(arg.Args[0], out k) || !int.TryParse(arg.Args[1], out v) || k < 0 || k > 3)
                 return;
@@ -214,7 +302,7 @@ namespace Oxide.Plugins
         private void CmdOpDiag(ConsoleSystem.Arg arg)
         {
             var p = arg.Player();
-            if (p == null || p.userID != 76561199705997204 || arg.Args == null || arg.Args.Length != 1) return;
+            if (p == null || !HasOpAccess(p.userID) || arg.Args == null || arg.Args.Length != 1) return;
             int mode;
             if (!int.TryParse(arg.Args[0], out mode) || mode < 0 || mode > 2) return;
             int loaded = 0;
@@ -254,7 +342,7 @@ namespace Oxide.Plugins
             ui.Add(new CuiPanel { Image = { Color = "0.025 0.027 0.032 0.99" }, RectTransform = { AnchorMin = "0.025 0.035", AnchorMax = "0.975 0.965" }, CursorEnabled = true }, "Overlay", OpUI);
             ui.Add(new CuiPanel { Image = { Color = "0.62 0.035 0.075 1" }, RectTransform = { AnchorMin = "0 0.925", AnchorMax = "1 1" } }, OpUI);
             ui.Add(new CuiLabel { Text = { Text = "BERRIES  /  ADMIN CONTROL", FontSize = 21, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0.025 0.925", AnchorMax = "0.70 1" } }, OpUI);
-            ui.Add(new CuiLabel { Text = { Text = "CONTROL CENTER  •  27.1", FontSize = 11, Align = TextAnchor.MiddleRight, Color = "1 0.78 0.80 1" }, RectTransform = { AnchorMin = "0.70 0.925", AnchorMax = "0.94 1" } }, OpUI);
+            ui.Add(new CuiLabel { Text = { Text = "CONTROL CENTER  •  27.2", FontSize = 11, Align = TextAnchor.MiddleRight, Color = "1 0.78 0.80 1" }, RectTransform = { AnchorMin = "0.70 0.925", AnchorMax = "0.94 1" } }, OpUI);
             ui.Add(new CuiButton { Button = { Close = OpUI, Color = "0.13 0.13 0.16 1" }, RectTransform = { AnchorMin = "0.95 0.938", AnchorMax = "0.985 0.985" }, Text = { Text = "×", FontSize = 21, Align = TextAnchor.MiddleCenter } }, OpUI);
 
             string[] tabs = { "АВИАЦИЯ", "ЧИНУКИ", "ЯЩИКИ", "ТЕХНИКА", "БОТЫ", "АПОКАЛИПСИС", "ЧИТЫ СЕБЕ", "ОРУЖИЕ", "РЕСУРСЫ", "ТУРЕЛИ / МИНЫ", "ПОГОДА / МИР", "ТЕЛЕПОРТ", "ТЕСТЫ АГЕНТА" };
@@ -377,7 +465,7 @@ namespace Oxide.Plugins
         {
             var p = arg.Player();
             int tab, btn;
-            if (p == null || p.userID != 76561199705997204 || arg.Args == null ||
+            if (p == null || !HasOpAccess(p.userID) || arg.Args == null ||
                 arg.Args.Length != 2 || !int.TryParse(arg.Args[0], out tab) ||
                 !int.TryParse(arg.Args[1], out btn) || tab < 0 || tab >= 12 ||
                 btn < 0 || btn >= 18)
@@ -386,7 +474,7 @@ namespace Oxide.Plugins
             _editKey[p.userID] = $"{tab}_{btn}";
             DrawOp(p);
         }
-        [ConsoleCommand("berries.opgearclose")] private void CmdGearClose(ConsoleSystem.Arg arg) { var p = arg.Player(); if (p != null && p.userID == 76561199705997204) { _editKey[p.userID] = ""; DrawOp(p); } }
+        [ConsoleCommand("berries.opgearclose")] private void CmdGearClose(ConsoleSystem.Arg arg) { var p = arg.Player(); if (p != null && HasOpAccess(p.userID)) { _editKey[p.userID] = ""; DrawOp(p); } }
         private int[] GetSettingRows(int tab)
         {
             if (tab == 5) return new[] { 6, 0, 1, 2, 3, 4, 5 };
@@ -475,7 +563,7 @@ namespace Oxide.Plugins
         private void CmdGearPick(ConsoleSystem.Arg arg)
         {
             var p = arg.Player();
-            if (p == null || p.userID != 76561199705997204 || arg.Args == null || arg.Args.Length != 2 || !_editKey.ContainsKey(p.userID)) return;
+            if (p == null || !HasOpAccess(p.userID) || arg.Args == null || arg.Args.Length != 2 || !_editKey.ContainsKey(p.userID)) return;
             string[] parts = _editKey[p.userID].Split('_');
             int tab, btn, row, option;
             if (parts.Length != 2 || !int.TryParse(parts[0], out tab) || !int.TryParse(parts[1], out btn) ||
@@ -574,7 +662,7 @@ namespace Oxide.Plugins
         [ConsoleCommand("berries.opact")]
         private void CmdOpAct(ConsoleSystem.Arg arg)
         {
-            var p = arg.Player(); if (p == null || p.userID != 76561199705997204 || arg.Args == null || arg.Args.Length != 2) return;
+            var p = arg.Player(); if (p == null || !HasOpAccess(p.userID) || arg.Args == null || arg.Args.Length != 2) return;
             int tab, btn;
             if (!int.TryParse(arg.Args[0], out tab) || !int.TryParse(arg.Args[1], out btn) ||
                 tab < 0 || tab >= 12 || btn < 0 || btn >= 18)
