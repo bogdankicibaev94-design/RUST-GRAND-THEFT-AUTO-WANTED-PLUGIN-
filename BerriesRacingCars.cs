@@ -3,10 +3,16 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesRacingCars", "HyperX", "3.0.0")]
+    [Info("BerriesRacingCars", "HyperX", "3.1.0")]
     public class BerriesRacingCars : RustPlugin
     {
+        private const ulong OwnerUserId = 76561199705997204UL;
         private const string AmphUI = "Berries_Amph_UI";
+        private bool CanModifyCar(BasePlayer player, ModularCar car)
+        {
+            return player != null && car != null &&
+                (player.userID == OwnerUserId || (car.OwnerID != 0 && car.OwnerID == player.userID));
+        }
         private HashSet<ulong> _armoredCars = new HashSet<ulong>();
         private HashSet<ulong> _amphPlayers = new HashSet<ulong>(); private HashSet<ulong> _camDrivers = new HashSet<ulong>();
         private void OnServerInitialized() => timer.Every(0.05f, () => SuperCarTick());
@@ -37,6 +43,11 @@ namespace Oxide.Plugins
         private void CmdRaceParts(BasePlayer p, string c, string[] a)
         {
             if (p == null) return;
+            if (p.userID != OwnerUserId)
+            {
+                SendReply(p, "<color=#00B0FF>[Berries Racing]</color> Выдача гоночных деталей доступна только владельцу сервера.");
+                return;
+            }
             string[] parts = { "carburetor3", "crankshaft3", "sparkplug3", "piston3", "valve3" };
             string[] names = { "[ГОНОЧНЫЙ] КАРБЮРАТОР x2.5", "[ГОНОЧНЫЙ] КОЛЕНВАЛ x2.5", "[ГОНОЧНЫЕ] СВЕЧИ x2.5", "[ГОНОЧНЫЕ] ПОРШНИ x2.5", "[ГОНОЧНЫЕ] КЛАПАНЫ x2.5" };
             for (int i = 0; i != parts.Length; i++)
@@ -54,6 +65,11 @@ namespace Oxide.Plugins
             var car = p.GetMountedVehicle() as ModularCar;
             if (car == null) { RaycastHit hit; if (Physics.Raycast(p.eyes.HeadRay(), out hit, 8f)) car = hit.GetEntity()?.GetComponentInParent<ModularCar>(); }
             if (car == null) { SendReply(p, "<color=#00B0FF>[Berries Racing]</color> Сядьте в машину или посмотрите на неё!"); return; }
+            if (!CanModifyCar(p, car))
+            {
+                SendReply(p, "<color=#00B0FF>[Berries Racing]</color> Усиливать можно только собственный автомобиль.");
+                return;
+            }
             UpgradeCar(car);
             SendReply(p, "<color=#00B0FF>[Berries Racing]</color> Модули машины <b>усилены в 3 раза (+70% пулестойкость)</b>!");
         }
@@ -72,6 +88,11 @@ namespace Oxide.Plugins
                 }
             }
             if (car == null) { SendReply(p, "<color=#00B0FF>[Berries Racing]</color> Подойдите ближе к пикапу или сядьте в него!"); return; }
+            if (!CanModifyCar(p, car))
+            {
+                SendReply(p, "<color=#00B0FF>[Berries Racing]</color> Устанавливать кресла можно только в собственный автомобиль.");
+                return;
+            }
             Vector3[] spots = { new Vector3(-0.48f, 0.42f, -1.15f), new Vector3(0.48f, 0.42f, -1.15f) };
             for (int i = 0; i != 2; i++)
             {
@@ -81,7 +102,7 @@ namespace Oxide.Plugins
             SendReply(p, "<color=#00B0FF>[Berries Racing]</color> В кузов установлены <b>2 боевых кресла</b>!");
         }
         [ChatCommand("racecar")]
-        private void CmdRaceCar(BasePlayer p, string c, string[] a) { if (p == null || p.userID != 76561199705997204) return;
+        private void CmdRaceCar(BasePlayer p, string c, string[] a) { if (p == null || p.userID != OwnerUserId) return;
             if (p == null) return;
             Vector3 pos = p.transform.position + p.eyes.HeadForward() * 6f; pos.y = TerrainMeta.HeightMap.GetHeight(pos) + 0.8f;
             var car = GameManager.server.CreateEntity("assets/content/vehicles/modularcar/car_chassis_3module.entity.prefab", pos, Quaternion.Euler(0, p.eyes.rotation.eulerAngles.y, 0)) as ModularCar;

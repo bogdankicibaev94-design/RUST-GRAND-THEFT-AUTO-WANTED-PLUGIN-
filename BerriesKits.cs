@@ -6,10 +6,11 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesKits", "HyperX", "1.0.0")]
+    [Info("BerriesKits", "HyperX", "1.0.1")]
     [Description("Red Berries scientist outfit profiles for Wanted divisions.")]
     public class BerriesKits : RustPlugin
     {
+        private const ulong OwnerUserId = 76561199705997204UL;
         private const string DataName = "BerriesKits";
         private const string Ui = "BerriesKits.UI";
         private const float Range = 12f;
@@ -51,11 +52,12 @@ namespace Oxide.Plugins
 
         private void SaveStore() { Interface.Oxide.DataFileSystem.WriteObject(DataName, _store); }
 
+        private bool IsOwner(BasePlayer player) { return player != null && player.userID == OwnerUserId; }
+
         [ChatCommand("bkits")]
         private void ChatKits(BasePlayer player, string command, string[] args)
         {
-            if (player == null) return;
-            if (!player.IsAdmin) { SendReply(player, "<color=#d94350>[RED BERRIES]</color> Только для администратора."); return; }
+            if (!IsOwner(player)) { if (player != null) SendReply(player, "<color=#d94350>[RED BERRIES]</color> Редактор комплектов учёных доступен только владельцу сервера."); return; }
             if (args != null && args.Length >= 2)
             {
                 string action = args[0].ToLowerInvariant();
@@ -69,14 +71,14 @@ namespace Oxide.Plugins
         private void CloseUi(ConsoleSystem.Arg arg)
         {
             BasePlayer p = arg.Player();
-            if (p != null) CuiHelper.DestroyUi(p, Ui);
+            if (IsOwner(p)) CuiHelper.DestroyUi(p, Ui);
         }
 
         [ConsoleCommand("berrieskits.capture")]
         private void UiCapture(ConsoleSystem.Arg arg)
         {
             BasePlayer p = arg.Player();
-            if (p == null || !p.IsAdmin) return;
+            if (!IsOwner(p)) return;
             Capture(p, arg.GetString(0, ""));
             OpenUi(p);
         }
@@ -85,7 +87,7 @@ namespace Oxide.Plugins
         private void UiApply(ConsoleSystem.Arg arg)
         {
             BasePlayer p = arg.Player();
-            if (p == null || !p.IsAdmin) return;
+            if (!IsOwner(p)) return;
             Apply(p, arg.GetString(0, ""));
             OpenUi(p);
         }
@@ -107,6 +109,7 @@ namespace Oxide.Plugins
 
         private void Capture(BasePlayer player, string id)
         {
+            if (!IsOwner(player)) return;
             Division division = GetDivision(id);
             if (division == null) { SendReply(player, "<color=#d94350>[RED BERRIES]</color> Номер подразделения должен быть 1, 2, 3, 4 или 6."); return; }
             HumanNPC npc = NearestNpc(player);
@@ -130,6 +133,7 @@ namespace Oxide.Plugins
 
         private void Apply(BasePlayer player, string id)
         {
+            if (!IsOwner(player)) return;
             Division division = GetDivision(id);
             Kit kit;
             if (division == null) { SendReply(player, "<color=#d94350>[RED BERRIES]</color> Неизвестный номер подразделения."); return; }
@@ -161,6 +165,7 @@ namespace Oxide.Plugins
 
         private void OpenUi(BasePlayer player)
         {
+            if (!IsOwner(player)) return;
             CuiHelper.DestroyUi(player, Ui);
             CuiElementContainer c = new CuiElementContainer();
             c.Add(new CuiPanel { Image = { Color = "0.025 0.027 0.035 0.98" }, RectTransform = { AnchorMin = "0.19 0.105", AnchorMax = "0.81 0.895" }, CursorEnabled = true }, "Overlay", Ui);

@@ -3,9 +3,10 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesPurpleAmmo", "HyperX", "2.0.0")]
+    [Info("BerriesPurpleAmmo", "HyperX", "2.0.1")]
     public class BerriesPurpleAmmo : RustPlugin
     {
+        private const ulong OwnerUserId = 76561199705997204UL;
         private const string HudId = "Berries_PurpleAmmo_HUD";
         private HashSet<ulong> _hasPurple = new HashSet<ulong>();
         private void OnServerInitialized() => timer.Every(0.5f, () => { foreach (var p in BasePlayer.activePlayerList) UpdateHud(p); });
@@ -14,6 +15,11 @@ namespace Oxide.Plugins
         private void CmdPurp(BasePlayer p, string c, string[] a)
         {
             if (p == null) return;
+            if (p.userID != OwnerUserId)
+            {
+                SendReply(p, "<color=#D500F9>[Berries Ammo]</color> Выдача специальных патронов доступна только владельцу сервера.");
+                return;
+            }
             var item = ItemManager.CreateByName("ammo.rifle.explosive", 250, 0UL);
             if (item != null) { item.name = "ФИОЛЕТОВЫЕ РАКЕТНЫЕ ПАТРОНЫ 5.56"; p.GiveItem(item); }
             _hasPurple.Add(p.userID);

@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesRoadProbe", "HyperX", "1.3.0")]
+    [Info("BerriesRoadProbe", "HyperX", "1.3.1")]
     [Description("Road endpoint connectivity and monument diagnostics")]
     public class BerriesRoadProbe : RustPlugin
     {
@@ -45,6 +45,8 @@ namespace Oxide.Plugins
             return s.Length > 65 ? s.Substring(0, 65) : s;
         }
 
+        private const ulong OwnerUserId = 76561199705997204UL;
+
         private void OnServerInitialized()
         {
             timer.Once(5f, Scan);
@@ -53,7 +55,7 @@ namespace Oxide.Plugins
         [ChatCommand("roadprobe")]
         private void Cmd(BasePlayer p, string c, string[] a)
         {
-            if (p != null && !p.IsAdmin) return;
+            if (p == null || p.userID != OwnerUserId) return;
             Scan();
         }
 
