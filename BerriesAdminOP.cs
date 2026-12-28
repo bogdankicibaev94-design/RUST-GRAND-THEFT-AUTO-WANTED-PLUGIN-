@@ -55,7 +55,7 @@ namespace Oxide.Plugins
  * 
  */
 
-    [Info("BerriesAdminOP", "HyperX", "27.4.0-beta3")]
+    [Info("BerriesAdminOP", "HyperX", "27.4.0-beta4")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
@@ -5345,7 +5345,7 @@ namespace Oxide.Plugins
 
                     if (item.ContainsKey("IsOn"))
                     {
-                        i.SetFlag(Item.Flag.IsOn, Convert.ToBoolean(item["IsOn"]));
+                        i.SetFlag(global::Item.Flag.IsOn, Convert.ToBoolean(item["IsOn"]));
                     }
 
                     if (item.ContainsKey("subEntity"))
