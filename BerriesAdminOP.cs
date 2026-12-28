@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using Oxide.Core;
+using Oxide.Core.Plugins;
 using Oxide.Game.Rust.Cui;
 using UnityEngine;
 using Random = UnityEngine.Random;
@@ -10,6 +11,9 @@ namespace Oxide.Plugins
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
+        [PluginReference] private Plugin CopyPaste;
+        private const string SavedBuildingsFile = "BerriesAdminOP_SavedBuildings";
+        private Dictionary<ulong, List<string>> _savedBuildings = new Dictionary<ulong, List<string>>();
         private const ulong OwnerSteamId = 76561199705997204UL;
         private const string OpAccessDataFile = "BerriesAdminOP_Access";
         private HashSet<ulong> _opAccess = new HashSet<ulong>();
@@ -114,6 +118,7 @@ namespace Oxide.Plugins
         private void Init()
         {
             LoadOpAccess();
+            LoadSavedBuildings();
             try
             {
                 var saved = Interface.Oxide.DataFileSystem.ReadObject<Dictionary<string, ActCfg>>(SettingsDataFile);
@@ -148,7 +153,86 @@ namespace Oxide.Plugins
             }
         }
 
-        private void OnServerSave() { SaveActCfg(); SaveOpAccess(); }
+        private void OnServerSave() { SaveActCfg(); SaveOpAccess(); SaveSavedBuildings(); }
+        private void LoadSavedBuildings()
+        {
+            try
+            {
+                var saved = Interface.Oxide.DataFileSystem.ReadObject<Dictionary<ulong, List<string>>>(SavedBuildingsFile);
+                _savedBuildings = saved ?? new Dictionary<ulong, List<string>>();
+            }
+            catch (System.Exception ex)
+            {
+                _savedBuildings = new Dictionary<ulong, List<string>>();
+                PrintWarning("Не удалось загрузить сохранённые постройки: " + ex.Message);
+            }
+        }
+        private void SaveSavedBuildings()
+        {
+            try { Interface.Oxide.DataFileSystem.WriteObject(SavedBuildingsFile, _savedBuildings); }
+            catch (System.Exception ex) { PrintError("Не удалось сохранить постройки: " + ex.Message); }
+        }
+        private List<string> GetSavedBuildings(ulong userId)
+        {
+            List<string> list;
+            if (!_savedBuildings.TryGetValue(userId, out list) || list == null)
+                _savedBuildings[userId] = list = new List<string>();
+            return list;
+        }
+        [ConsoleCommand("berries.house.save")]
+        private void CmdHouseSave(ConsoleSystem.Arg arg)
+        {
+            var p = arg.Player();
+            if (p == null || !HasOpAccess(p.userID)) return;
+            if (CopyPaste == null)
+            {
+                SendReply(p, "<color=#ff6464>CopyPaste не установлен. Установите его, затем перезагрузите BerriesAdminOP.</color>");
+                return;
+            }
+            var list = GetSavedBuildings(p.userID);
+            string id = "berries_" + p.userID + "_" + (list.Count + 1);
+            while (list.Contains(id)) id = "berries_" + p.userID + "_" + (list.Count + 2);
+            object result = CopyPaste.Call("TryCopyFromSteamId", p.userID, id,
+                new string[] { "method", "building", "radius", "3", "share", "true" });
+            if (result is string)
+            {
+                SendReply(p, "<color=#ff6464>Не удалось сохранить: " + result.ToString() + "</color>");
+                return;
+            }
+            list.Add(id);
+            SaveSavedBuildings();
+            SendReply(p, "<color=#8ee6a5>Сохранение отправлено. Проверь список через секунду.</color>");
+            DrawOp(p);
+        }
+        [ConsoleCommand("berries.house.place")]
+        private void CmdHousePlace(ConsoleSystem.Arg arg)
+        {
+            var p = arg.Player();
+            if (p == null || !HasOpAccess(p.userID) || arg.Args == null || arg.Args.Length != 1 || CopyPaste == null) return;
+            int index;
+            if (!int.TryParse(arg.Args[0], out index)) return;
+            var list = GetSavedBuildings(p.userID);
+            if (index < 0 || index >= list.Count) return;
+            Vector3 position = p.transform.position + p.eyes.BodyForward() * 5f;
+            position.y = TerrainMeta.HeightMap.GetHeight(position);
+            object result = CopyPaste.Call("TryPasteFromVector3", position, p.eyes.rotation.eulerAngles.y,
+                list[index], new string[] { "blockcollision", "true", "autoheight", "true", "stability", "true" });
+            if (result is string) SendReply(p, "<color=#ff6464>Не удалось установить: " + result.ToString() + "</color>");
+            else SendReply(p, "<color=#8ee6a5>Запрос на установку отправлен.</color>");
+        }
+        [ConsoleCommand("berries.house.delete")]
+        private void CmdHouseDelete(ConsoleSystem.Arg arg)
+        {
+            var p = arg.Player();
+            if (p == null || !HasOpAccess(p.userID) || arg.Args == null || arg.Args.Length != 1) return;
+            int index;
+            if (!int.TryParse(arg.Args[0], out index)) return;
+            var list = GetSavedBuildings(p.userID);
+            if (index < 0 || index >= list.Count) return;
+            list.RemoveAt(index);
+            SaveSavedBuildings();
+            DrawOp(p);
+        }
         private HashSet<ulong> _noclipEnabled = new HashSet<ulong>();
         private HashSet<ulong> _cAmmo = new HashSet<ulong>(), _cBreak = new HashSet<ulong>(), _cSpeed = new HashSet<ulong>(), _cDmg5 = new HashSet<ulong>(), _cDmg50 = new HashSet<ulong>(), _cFarm = new HashSet<ulong>(), _cGhost = new HashSet<ulong>(), _cStats = new HashSet<ulong>(), _cJump = new HashSet<ulong>();
         private ActCfg GetActCfg(int t, int b)
@@ -185,6 +269,7 @@ namespace Oxide.Plugins
         private void Unload()
         {
             SaveActCfg();
+            SaveSavedBuildings();
             foreach (var p in BasePlayer.activePlayerList)
                 CuiHelper.DestroyUi(p, OpUI);
             ClearTrackedEntities();
@@ -261,7 +346,7 @@ namespace Oxide.Plugins
             var p = arg.Player();
             int tab;
             if (p == null || !HasOpAccess(p.userID) || arg.Args == null ||
-                arg.Args.Length != 1 || !int.TryParse(arg.Args[0], out tab) || tab < 0 || tab >= 13)
+                arg.Args.Length != 1 || !int.TryParse(arg.Args[0], out tab) || tab < 0 || tab >= 14)
                 return;
 
             _tab[p.userID] = tab;
@@ -345,19 +430,43 @@ namespace Oxide.Plugins
             ui.Add(new CuiLabel { Text = { Text = "CONTROL CENTER  •  27.2", FontSize = 11, Align = TextAnchor.MiddleRight, Color = "1 0.78 0.80 1" }, RectTransform = { AnchorMin = "0.70 0.925", AnchorMax = "0.94 1" } }, OpUI);
             ui.Add(new CuiButton { Button = { Close = OpUI, Color = "0.13 0.13 0.16 1" }, RectTransform = { AnchorMin = "0.95 0.938", AnchorMax = "0.985 0.985" }, Text = { Text = "×", FontSize = 21, Align = TextAnchor.MiddleCenter } }, OpUI);
 
-            string[] tabs = { "АВИАЦИЯ", "ЧИНУКИ", "ЯЩИКИ", "ТЕХНИКА", "БОТЫ", "АПОКАЛИПСИС", "ЧИТЫ СЕБЕ", "ОРУЖИЕ", "РЕСУРСЫ", "ТУРЕЛИ / МИНЫ", "ПОГОДА / МИР", "ТЕЛЕПОРТ", "ТЕСТЫ АГЕНТА" };
-            string[] tabSub = { "AIR", "CHINOOK", "CRATES", "VEHICLES", "NPC", "CHAOS", "PLAYER", "WEAPONS", "ITEMS", "DEFENSE", "WORLD", "TELEPORT", "DIAGNOSTICS" };
+            string[] tabs = { "АВИАЦИЯ", "ЧИНУКИ", "ЯЩИКИ", "ТЕХНИКА", "БОТЫ", "АПОКАЛИПСИС", "ЧИТЫ СЕБЕ", "ОРУЖИЕ", "РЕСУРСЫ", "ТУРЕЛИ / МИНЫ", "ПОГОДА / МИР", "ТЕЛЕПОРТ", "ТЕСТЫ АГЕНТА", "СОХР. ПОСТРОЙКИ" };
+            string[] tabSub = { "AIR", "CHINOOK", "CRATES", "VEHICLES", "NPC", "CHAOS", "PLAYER", "WEAPONS", "ITEMS", "DEFENSE", "WORLD", "TELEPORT", "DIAGNOSTICS", "BUILDINGS" };
 
             // Left navigation rail
             ui.Add(new CuiPanel { Image = { Color = "0.055 0.058 0.066 1" }, RectTransform = { AnchorMin = "0.012 0.025", AnchorMax = "0.222 0.91" } }, OpUI, OpUI + "_Nav");
             ui.Add(new CuiLabel { Text = { Text = "РАЗДЕЛЫ", FontSize = 14, Align = TextAnchor.MiddleLeft, Color = "0.88 0.88 0.90 1" }, RectTransform = { AnchorMin = "0.08 0.94", AnchorMax = "0.92 0.995" } }, OpUI + "_Nav");
-            for (int i = 0; i < 13; i++)
+            for (int i = 0; i < 14; i++)
             {
-                float top = 0.925f - i * 0.068f;
+                float top = 0.925f - i * 0.0615f;
                 string col = i == curTab ? "0.58 0.035 0.075 1" : "0.085 0.088 0.10 1";
                 ui.Add(new CuiButton { Button = { Command = $"berries.optab {i}", Color = col }, RectTransform = { AnchorMin = $"0.055 {top - 0.066f}", AnchorMax = $"0.945 {top}" }, Text = { Text = $"{i + 1:00}   {tabs[i]}\n      {tabSub[i]}", FontSize = 13, Align = TextAnchor.MiddleLeft, Color = i == curTab ? "1 1 1 1" : "0.78 0.79 0.82 1" } }, OpUI + "_Nav");
             }
 
+            if (curTab == 13)
+            {
+                ui.Add(new CuiPanel { Image = { Color = "0.055 0.058 0.066 1" }, RectTransform = { AnchorMin = "0.245 0.055", AnchorMax = "0.98 0.815" } }, OpUI, OpUI + "_SavedBuildings");
+                ui.Add(new CuiLabel { Text = { Text = "СОХРАНЁННЫЕ ПОСТРОЙКИ", FontSize = 20, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0.03 0.84", AnchorMax = "0.97 0.96" } }, OpUI + "_SavedBuildings");
+                ui.Add(new CuiLabel { Text = { Text = "Наведи прицел на здание и нажми «СОХРАНИТЬ». Установка появится перед тобой. Нужен плагин CopyPaste.", FontSize = 11, Align = TextAnchor.MiddleLeft, Color = "0.75 0.78 0.82 1" }, RectTransform = { AnchorMin = "0.03 0.75", AnchorMax = "0.97 0.84" } }, OpUI + "_SavedBuildings");
+                ui.Add(new CuiButton { Button = { Command = "berries.house.save", Color = "0.16 0.42 0.27 1" }, RectTransform = { AnchorMin = "0.03 0.62", AnchorMax = "0.43 0.72" }, Text = { Text = "СОХРАНИТЬ ПОСТРОЙКУ ПЕРЕД СОБОЙ", FontSize = 12, Align = TextAnchor.MiddleCenter } }, OpUI + "_SavedBuildings");
+                ui.Add(new CuiLabel { Text = { Text = CopyPaste == null ? "СТАТУС: CopyPaste НЕ УСТАНОВЛЕН" : "СТАТУС: CopyPaste ПОДКЛЮЧЁН", FontSize = 12, Align = TextAnchor.MiddleLeft, Color = CopyPaste == null ? "1 0.45 0.45 1" : "0.55 0.9 0.65 1" }, RectTransform = { AnchorMin = "0.47 0.62", AnchorMax = "0.97 0.72" } }, OpUI + "_SavedBuildings");
+                var houses = GetSavedBuildings(p.userID);
+                ui.Add(new CuiLabel { Text = { Text = "МОИ СОХРАНЕНИЯ (" + houses.Count + ")", FontSize = 14, Align = TextAnchor.MiddleLeft, Color = "0.9 0.9 0.92 1" }, RectTransform = { AnchorMin = "0.03 0.52", AnchorMax = "0.97 0.60" } }, OpUI + "_SavedBuildings");
+                int shown = Mathf.Min(houses.Count, 6);
+                for (int i = 0; i < shown; i++)
+                {
+                    float y = 0.49f - i * 0.075f;
+                    ui.Add(new CuiLabel { Text = { Text = "ПОСТРОЙКА №" + (i + 1), FontSize = 12, Align = TextAnchor.MiddleLeft, Color = "0.88 0.89 0.92 1" }, RectTransform = { AnchorMin = "0.04 " + (y - 0.01f), AnchorMax = "0.40 " + (y + 0.055f) } }, OpUI + "_SavedBuildings");
+                    ui.Add(new CuiButton { Button = { Command = "berries.house.place " + i, Color = "0.13 0.38 0.24 1" }, RectTransform = { AnchorMin = "0.43 " + (y - 0.005f), AnchorMax = "0.68 " + (y + 0.055f) }, Text = { Text = "УСТАНОВИТЬ", FontSize = 11, Align = TextAnchor.MiddleCenter } }, OpUI + "_SavedBuildings");
+                    ui.Add(new CuiButton { Button = { Command = "berries.house.delete " + i, Color = "0.38 0.13 0.16 1" }, RectTransform = { AnchorMin = "0.70 " + (y - 0.005f), AnchorMax = "0.92 " + (y + 0.055f) }, Text = { Text = "УДАЛИТЬ", FontSize = 11, Align = TextAnchor.MiddleCenter } }, OpUI + "_SavedBuildings");
+                }
+                if (houses.Count == 0)
+                    ui.Add(new CuiLabel { Text = { Text = "Пока нет сохранённых построек.", FontSize = 13, Align = TextAnchor.MiddleCenter, Color = "0.58 0.60 0.64 1" }, RectTransform = { AnchorMin = "0.05 0.22", AnchorMax = "0.95 0.45" } }, OpUI + "_SavedBuildings");
+                else if (houses.Count > 6)
+                    ui.Add(new CuiLabel { Text = { Text = "Показаны первые 6 сохранений.", FontSize = 10, Align = TextAnchor.MiddleLeft, Color = "0.6 0.62 0.66 1" }, RectTransform = { AnchorMin = "0.04 0.06", AnchorMax = "0.9 0.14" } }, OpUI + "_SavedBuildings");
+                CuiHelper.AddUi(p, ui);
+                return;
+            }
             if (curTab == 12)
             {
                 ui.Add(new CuiPanel { Image = { Color = "0.055 0.058 0.066 1" }, RectTransform = { AnchorMin = "0.245 0.055", AnchorMax = "0.98 0.815" } }, OpUI, OpUI + "_AgentDiag");
