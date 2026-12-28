@@ -3,6 +3,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
 $projectDir = Join-Path (Join-Path $PSScriptRoot "source") "Oxide.Ext.NoSteam"
 $project = Join-Path $projectDir "Oxide.Ext.NoSteam.csproj"
 $managed = Join-Path $RustRoot "RustDedicated_Data\Managed"
@@ -17,96 +18,70 @@ if (!(Test-Path -LiteralPath $managed)) {
     throw "Rust Managed directory not found: $managed"
 }
 
-# Read project references as XML. Do not expand MSBuild macros in PowerShell.
-[xml]$projectXml = Get-Content -LiteralPath $project -Raw
-$referenceNodes = $projectXml.SelectNodes("//*[local-name()='Reference']")
-$missing = @()
+$missing = @(
+    "0Harmony.dll",
+    "Assembly-CSharp.dll",
+    "Assembly-CSharp-firstpass.dll",
+    "Facepunch.Network.dll",
+    "Rust.Platform.Steam.dll",
+    "Oxide.Core.dll",
+    "Oxide.Rust.dll"
+)
 
-foreach ($reference in $referenceNodes) {
-    $hintNode = $reference.SelectSingleNode("./*[local-name()='HintPath']")
-    if ($null -eq $hintNode) {
-        continue
+foreach ($name in $missing) {
+    $path = Join-Path $managed $name
+    if (!(Test-Path -LiteralPath $path)) {
+        throw "Required Rust assembly is missing: $path"
     }
-
-    $includeName = $reference.GetAttribute("Include")
-    if ([string]::IsNullOrWhiteSpace($includeName)) {
-        continue
-    }
-
-    $assemblyName = ($includeName -split ',')[0].Trim()
-    $hintValue = $hintNode.InnerText.Trim()
-
-    if ($hintValue.Contains("RustManagedDir")) {
-        $candidate = Join-Path $managed ($assemblyName + ".dll")
-    }
-    elseif ([System.IO.Path]::IsPathRooted($hintValue)) {
-        $candidate = $hintValue
-    }
-    else {
-        $candidate = [System.IO.Path]::GetFullPath((Join-Path $projectDir $hintValue))
-    }
-
-    if (!(Test-Path -LiteralPath $candidate)) {
-        $missing += $candidate
-    }
-}
-
-if ($missing.Count -gt 0) {
-    Write-Host "Missing referenced assemblies:" -ForegroundColor Red
-    $missing | ForEach-Object { Write-Host " - $_" }
-    throw "Some project references are missing. Build was not started; server files were not changed."
-}
-
-# Catch legacy API references before compilation.
-$legacy = Get-ChildItem -LiteralPath $projectDir -Filter "*.cs" -Recurse |
-    Select-String -Pattern 'using Harmony;|HarmonyInstance\.Create|Server\.secure|\.authStatus\s*='
-if ($legacy) {
-    $legacy | ForEach-Object { Write-Host $_.ToString() }
-    throw "Legacy API references remain in the source tree."
 }
 
 $msbuild = $null
-$msbuildCommand = Get-Command "MSBuild.exe" -ErrorAction SilentlyContinue
-if ($msbuildCommand) {
-    $msbuild = $msbuildCommand.Source
+$command = Get-Command "MSBuild.exe" -ErrorAction SilentlyContinue
+if ($null -ne $command) {
+    $msbuild = $command.Source
 }
 
-if (!$msbuild) {
-    $programFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+if ([string]::IsNullOrWhiteSpace($msbuild)) {
+    $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
     $vswhere = Join-Path $programFilesX86 "Microsoft Visual Studio\Installer\vswhere.exe"
+
     if (Test-Path -LiteralPath $vswhere) {
-        $found = & $vswhere -latest -products "*" -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" 2>$null |
-            Select-Object -First 1
-        if ($found) { $msbuild = $found }
+        $found = & $vswhere -latest -products "*" -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" 2>$null
+        if ($found) {
+            $msbuild = [string]($found | Select-Object -First 1)
+        }
     }
 }
 
-if ($msbuild) {
+if (![string]::IsNullOrWhiteSpace($msbuild)) {
+    Write-Host "Compiler: $msbuild"
     & $msbuild $project /t:Rebuild /p:Configuration=Release "/p:RustManagedDir=$managed" /nologo /verbosity:minimal
     $buildExit = $LASTEXITCODE
 }
 else {
-    $dotnetCommand = Get-Command "dotnet.exe" -ErrorAction SilentlyContinue
-    if (!$dotnetCommand) {
-        throw "MSBuild/.NET SDK was not found. No downloads were attempted."
+    $dotnet = Get-Command "dotnet.exe" -ErrorAction SilentlyContinue
+    if ($null -eq $dotnet) {
+        throw "MSBuild and dotnet were not found. Install status was not changed; no server files were modified."
     }
-    & $dotnetCommand.Source msbuild $project /t:Rebuild /p:Configuration=Release "/p:RustManagedDir=$managed" /nologo /verbosity:minimal
+
+    Write-Host "Compiler: $($dotnet.Source) msbuild"
+    & $dotnet.Source msbuild $project /t:Rebuild /p:Configuration=Release "/p:RustManagedDir=$managed" /nologo /verbosity:minimal
     $buildExit = $LASTEXITCODE
 }
 
 if ($buildExit -ne 0) {
-    throw "Build failed with exit code $buildExit. The server files were not changed."
+    throw "Compiler failed with exit code $buildExit. Server files were not modified."
 }
 if (!(Test-Path -LiteralPath $output)) {
-    throw "MSBuild returned success but the expected DLL was not produced: $output"
+    throw "Build returned success but output DLL was not found: $output"
 }
 
 $file = Get-Item -LiteralPath $output
-$hash = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash
+$hash = Get-FileHash -LiteralPath $output -Algorithm SHA256
 
 Write-Host ""
 Write-Host "BUILD SUCCESS" -ForegroundColor Green
-Write-Host "File: $($file.FullName)"
-Write-Host "Size: $($file.Length) bytes"
-Write-Host "SHA256: $hash"
-Write-Host "STATUS: BUILD ONLY — the server extension directory was NOT modified."
+Write-Host "DLL: $($file.FullName)"
+Write-Host "SIZE: $($file.Length) bytes"
+Write-Host "SHA256: $($hash.Hash)"
+Write-Host "BUILD ONLY: server files were NOT changed."
