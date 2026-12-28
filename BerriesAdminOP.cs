@@ -193,16 +193,23 @@ namespace Oxide.Plugins
             string id = "berries_" + p.userID + "_" + (list.Count + 1);
             while (list.Contains(id)) id = "berries_" + p.userID + "_" + (list.Count + 2);
             object result = CopyPaste.Call("TryCopyFromSteamId", p.userID, id,
-                new string[] { "method", "building", "radius", "3", "share", "false" });
+                new string[] { "method", "building", "radius", "3", "share", "false" },
+                new System.Action(() =>
+                {
+                    if (!list.Contains(id)) list.Add(id);
+                    SaveSavedBuildings();
+                    if (p != null && p.IsConnected)
+                    {
+                        SendReply(p, "<color=#8ee6a5>Постройка сохранена!</color>");
+                        DrawOp(p);
+                    }
+                }));
             if (result is string)
             {
                 SendReply(p, "<color=#ff6464>Не удалось сохранить: " + result.ToString() + "</color>");
                 return;
             }
-            list.Add(id);
-            SaveSavedBuildings();
-            SendReply(p, "<color=#8ee6a5>Сохранение отправлено. Проверь список через секунду.</color>");
-            DrawOp(p);
+            SendReply(p, "<color=#8ee6a5>Копирование началось. Подожди завершения.</color>");
         }
         [ConsoleCommand("berries.house.place")]
         private void CmdHousePlace(ConsoleSystem.Arg arg)
