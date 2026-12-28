@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta7")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta8")]
     public class BerriesWanted : RustPlugin
     {
         private const string WantedUI = "Berries_Wanted_UI";
@@ -192,7 +192,7 @@ namespace Oxide.Plugins
                     }
                     if (cv.State != 1 && cv.State != 5 && vehicleNow - cv.SpawnedAt >= 20f && vehicleNow - cv.LastMovementAt >= VehicleIdleCleanupSeconds)
                     {
-                        Puts($"[BerriesWanted v39.1][VEHICLE_IDLE_CLEANUP] tier={cv.Tier} id={(cv.Veh.net == null ? \"?\" : cv.Veh.net.ID.ToString())} state={cv.State} idle={vehicleNow - cv.LastMovementAt:0.0}s pos={vehiclePosition}; vehicle removed and crew release queued.");
+                        Puts($"[BerriesWanted v39.1][VEHICLE_IDLE_CLEANUP] tier={cv.Tier} id={(cv.Veh.net == null ? "?" : cv.Veh.net.ID.ToString())} state={cv.State} idle={vehicleNow - cv.LastMovementAt:0.0}s pos={vehiclePosition}; vehicle removed and crew release queued.");
                         KillWantedVehicle(cv.Veh);
                         kv.Value.Cars.RemoveAt(cIdx);
                         continue;
@@ -879,6 +879,8 @@ namespace Oxide.Plugins
             {
                 nav.enabled = true;
                 nav.CanUseNavMesh = true;
+                var agent = nav.Agent;
+                if (agent != null) agent.enabled = true;
                 // Default home-roam limits can pull a dismounted crew member back toward its spawn point.
                 nav.MaxRoamDistanceFromHome = 500f;
                 nav.BestMovementPointMaxDistance = 500f;
@@ -894,7 +896,7 @@ namespace Oxide.Plugins
                 _wantedNpcLastPositions[key] = bot.transform.position;
                 _wantedNpcLastMoveTimes[key] = Time.realtimeSinceStartup;
             }
-            Puts($"[BerriesWanted v39.1][NPC_AI_WAKE] stage={stage} id={(bot.net == null ? \"?\" : bot.net.ID.ToString())} target={(target == null || target.net == null ? \"none\" : target.net.ID.ToString())} nav={(nav == null ? \"null\" : nav.enabled.ToString())} roamLimit={(nav == null ? \"null\" : nav.MaxRoamDistanceFromHome.ToString(\"0\"))}.");
+            Puts($"[BerriesWanted v39.1][NPC_AI_WAKE] stage={stage} id={(bot.net == null ? "?" : bot.net.ID.ToString())} target={(target == null || target.net == null ? "none" : target.net.ID.ToString())} nav={(nav == null ? "null" : nav.enabled.ToString())} roamLimit={(nav == null ? "null" : nav.MaxRoamDistanceFromHome.ToString("0"))}.");
         }
 
         private void RestoreCrewBrainAndNavigation(ChaseVeh cv, HumanNPC bot, BasePlayer target, string stage)
@@ -904,7 +906,7 @@ namespace Oxide.Plugins
             ActivateWantedNpcNavigation(bot, target, stage);
             if (cv != null) cv.PendingDismounts.Remove(bot);
             LogCrewNavigation(bot, stage, referencePosition);
-            timer.Once(0.75f, () => LogCrewNavigation(bot, \"AFTER_0.75S\", referencePosition));
+            timer.Once(0.75f, () => LogCrewNavigation(bot, "AFTER_0.75S", referencePosition));
         }
 
         private void LogCrewNavigation(HumanNPC bot, string stage, Vector3 referencePosition)
@@ -965,6 +967,14 @@ namespace Oxide.Plugins
                     if (jumpDistance >= 25f)
                         Puts($"[BerriesWanted v39.1][NPC_POSITION_JUMP] id={npcKey} npc={npc.ShortPrefabName} from={previousPosition} to={npcPosition} distance={jumpDistance:0.0}");
                     _wantedNpcLastPositions[npcKey] = npcPosition;
+                    if (jumpDistance >= 70f && target != null)
+                    {
+                        Puts($"[BerriesWanted v39.1][NPC_TELEPORT_SPIKE_CLEANUP] id={npcKey} npc={npc.ShortPrefabName} jump={jumpDistance:0.0}m in one sample; abnormal position jump removed.");
+                        kv.Value.Squad.Remove(npc);
+                        npc.Kill();
+                        ForgetWantedNpc(npcKey);
+                        continue;
+                    }
 
                     Vector3 originalSpawn;
                     if (_wantedNpcSpawnPositions.TryGetValue(npcKey, out originalSpawn))
@@ -1285,8 +1295,6 @@ namespace Oxide.Plugins
                             arctic.InitializeHealth(150f, 150f);
                             ApplyScientistSuit(arctic, "hazmatsuit_scientist_arctic", "ARCTIC");
                             s.Squad.Add(arctic);
-                            SetWantedTargetMemory(arctic, p);
-                            timer.Once(0.5f, () => SetWantedTargetMemory(arctic, p));
                         }
                     }
                 }
