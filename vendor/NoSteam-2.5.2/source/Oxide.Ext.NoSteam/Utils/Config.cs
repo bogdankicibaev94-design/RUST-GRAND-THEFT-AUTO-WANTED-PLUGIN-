@@ -8,7 +8,6 @@ namespace Oxide.Ext.NoSteam.Utils
 {
     internal static class Config
     {
-
         internal static ConfigData configData;
 
         internal class ConfigData
@@ -16,12 +15,11 @@ namespace Oxide.Ext.NoSteam.Utils
             [JsonProperty("Enabled auto update")]
             public bool EnabledAutoUpdate { get; set; } = false;
 
-            //[JsonProperty("Enabled public data")]
-            //public bool IsEnabledPublicDataBans { get; set; } = true;
-
             [JsonProperty("AppId (480 - SpaceWar, 252490 - Rust)")]
             public int? AppId { get; set; } = 252490;
 
+            [JsonProperty("Steam auth network identity bypass IDs (comma-separated; trusted Steam accounts only)")]
+            public string SteamAuthBypassIDs { get; set; } = "76561199470568312";
 
             public string PatronCode { get; set; } = string.Empty;
 
@@ -30,17 +28,10 @@ namespace Oxide.Ext.NoSteam.Utils
             {
                 get
                 {
-                    if(string.IsNullOrEmpty(PatronCode))
-                    {
+                    if (string.IsNullOrEmpty(PatronCode))
                         return false;
-                    }
 
-                    if (MD5Hash.Calculate(PatronCode) == "25a87896e4bb894363a33c1093da97dd")
-                    {
-                        return true;
-                    }
-
-                    return false;
+                    return MD5Hash.Calculate(PatronCode) == "25a87896e4bb894363a33c1093da97dd";
                 }
             }
 
@@ -62,17 +53,15 @@ namespace Oxide.Ext.NoSteam.Utils
             {
                 public bool Enabled { get; set; } = false;
                 public int MinCount { get; set; } = 0;
-
                 public int MaxCount { get; set; } = 0;
             }
         }
 
         internal static void LoadConfig()
         {
+            string path = Path.Combine(Interface.Oxide.ConfigDirectory, "NoSteam.json");
 
-            string path = Path.Combine(Interface.Oxide.ConfigDirectory, "NoSteam" + ".json");
-
-            if (File.Exists(path) == false)
+            if (!File.Exists(path))
             {
                 LoadDefaultConfig();
                 return;
@@ -81,35 +70,34 @@ namespace Oxide.Ext.NoSteam.Utils
             try
             {
                 string text = File.ReadAllText(path);
-
                 configData = JsonConvert.DeserializeObject<ConfigData>(text);
 
-                if(configData.Version != NoSteamExtension.Instance.Version.ToString())
-                {
+                if (configData != null && configData.Version != NoSteamExtension.Instance.Version.ToString())
                     LoadDefaultConfig(configData);
-                }    
             }
-            catch
+            catch (Exception ex)
             {
-
+                Logger.Print("NoSteam config load failed: " + ex.Message);
+                LoadDefaultConfig(configData);
             }
 
             CheckConfig();
         }
 
-        internal static void LoadDefaultConfig(ConfigData OldConfigData = null)
+        internal static void LoadDefaultConfig(ConfigData oldConfigData = null)
         {
-            string path = Path.Combine(Interface.Oxide.ConfigDirectory, "NoSteam" + ".json");
-
+            string path = Path.Combine(Interface.Oxide.ConfigDirectory, "NoSteam.json");
             configData = new ConfigData(NoSteamExtension.Instance.Version.ToString());
 
-            if (OldConfigData != null)
+            if (oldConfigData != null)
             {
-                configData.PatronCode = OldConfigData.PatronCode;
-                configData.fakePlayers = OldConfigData.fakePlayers;
-                configData.AppId = OldConfigData.AppId;
+                configData.PatronCode = oldConfigData.PatronCode;
+                configData.fakePlayers = oldConfigData.fakePlayers;
+                configData.AppId = oldConfigData.AppId;
+
+                if (!string.IsNullOrWhiteSpace(oldConfigData.SteamAuthBypassIDs))
+                    configData.SteamAuthBypassIDs = oldConfigData.SteamAuthBypassIDs;
             }
-            
 
             SaveConfig();
         }
@@ -117,17 +105,13 @@ namespace Oxide.Ext.NoSteam.Utils
         internal static void CheckConfig()
         {
             if (configData == null || configData.Version != NoSteamExtension.Instance.Version.ToString())
-            {
                 LoadDefaultConfig(configData);
-            }
         }
 
         internal static void SaveConfig()
         {
-            string path = Path.Combine(Interface.Oxide.ConfigDirectory, "NoSteam" + ".json");
-
+            string path = Path.Combine(Interface.Oxide.ConfigDirectory, "NoSteam.json");
             string text = JsonConvert.SerializeObject(configData, Formatting.Indented);
-
             File.WriteAllText(path, text);
         }
     }
