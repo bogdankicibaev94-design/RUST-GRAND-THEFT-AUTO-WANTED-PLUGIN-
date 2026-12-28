@@ -13,25 +13,48 @@ Write-Host "========== NoSteam 2.5.3 — LOCAL BUILD =========="
 if (!(Test-Path -LiteralPath $project)) {
     throw "Project file not found: $project"
 }
+if (!(Test-Path -LiteralPath $managed)) {
+    throw "Rust Managed directory not found: $managed"
+}
 
-# Verify every explicit server-assembly reference before invoking MSBuild.
-$projectText = Get-Content -LiteralPath $project -Raw
-$hintMatches = [regex]::Matches($projectText, '<HintPath>(.*?)</HintPath>')
+# Read project references as XML. Do not expand MSBuild macros in PowerShell.
+[xml]$projectXml = Get-Content -LiteralPath $project -Raw
+$referenceNodes = $projectXml.SelectNodes("//*[local-name()='Reference']")
 $missing = @()
-$macro = [string]([char]36) + "(RustManagedDir)"
-foreach ($match in $hintMatches) {
-    $hint = $match.Groups[1].Value.Replace($macro, $managed)
-    if (![System.IO.Path]::IsPathRooted($hint)) {
-        $hint = [System.IO.Path]::GetFullPath((Join-Path $projectDir $hint))
+
+foreach ($reference in $referenceNodes) {
+    $hintNode = $reference.SelectSingleNode("./*[local-name()='HintPath']")
+    if ($null -eq $hintNode) {
+        continue
     }
-    if (!(Test-Path -LiteralPath $hint)) {
-        $missing += $hint
+
+    $includeName = $reference.GetAttribute("Include")
+    if ([string]::IsNullOrWhiteSpace($includeName)) {
+        continue
+    }
+
+    $assemblyName = ($includeName -split ',')[0].Trim()
+    $hintValue = $hintNode.InnerText.Trim()
+
+    if ($hintValue.Contains("RustManagedDir")) {
+        $candidate = Join-Path $managed ($assemblyName + ".dll")
+    }
+    elseif ([System.IO.Path]::IsPathRooted($hintValue)) {
+        $candidate = $hintValue
+    }
+    else {
+        $candidate = [System.IO.Path]::GetFullPath((Join-Path $projectDir $hintValue))
+    }
+
+    if (!(Test-Path -LiteralPath $candidate)) {
+        $missing += $candidate
     }
 }
+
 if ($missing.Count -gt 0) {
     Write-Host "Missing referenced assemblies:" -ForegroundColor Red
     $missing | ForEach-Object { Write-Host " - $_" }
-    throw "Some project references are missing. No build was started and server files were not changed."
+    throw "Some project references are missing. Build was not started; server files were not changed."
 }
 
 # Catch legacy API references before compilation.
