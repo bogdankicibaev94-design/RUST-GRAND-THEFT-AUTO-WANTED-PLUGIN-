@@ -23,7 +23,7 @@ Scope: all 14 C# plugin files currently present in the repository.
 | `BerriesSkins` | 6.1.0 | Skin browser, search, filters, favorites and application | `/skin`, `/skins`, `/addskin` |
 | `BerriesStacksX2` | 1.0.0 | Stack-size changes | — |
 | `BerriesTestPlugins` | 1.3.0 | Temporary scientist suit and road-scan tests | `/btest` |
-| `BerriesWanted` | 39.1.0-beta7 (candidate) | Wanted-level system, native scientist AI recovery, capped reinforcement waves, bounded road routing, monument approach and vehicle cleanup | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
+| `BerriesWanted` | 39.1.0-beta8 (candidate) | Wanted-level system, road-only vehicle spawning, native scientist navigation recovery, idle/teleport cleanup and bounded road routing | `/wanted`, `/nowanted`, `/togglewanted`, `/clearwanted` |
 
 ## Cross-plugin calls and relationships found
 
@@ -73,6 +73,16 @@ Any optimization must preserve the plugin's current UI, commands, gameplay behav
 - **BerriesKits linkage:** its description says it stores scientist outfit profiles for Wanted divisions, but no direct Oxide plugin reference from `BerriesWanted` to `BerriesKits` was found in the current source snapshot. Do not assume the two are automatically integrated without checking the actual equip flow.
 - **BerriesBotsAndLoot behavior:** beyond loot cleanup and loot quantity changes, it initializes spawned `NPCPlayer` health to 110. This can affect NPCs spawned by other plugins, including Wanted-related NPCs, depending on their entity type and spawn lifecycle.
 - **Diagnostic plugins:** `BerriesRoadProbe` uses reflection to inspect road/monument internals. `BerriesTestPlugins` is a test utility that can spawn Arctic/Naval scientist suit tests and schedules cleanup. Keep these clearly identified as diagnostic/test tools when preparing a production deployment.
+
+## BerriesWanted 39.1.0-beta8 — road-only vehicle spawns and NPC recovery watchdog
+
+- Every ground vehicle spawn now requires a connected road-graph node. Sidecars and modular cars are created directly on a selected road node and aligned to one of its connected road segments; Bradley uses the same road-only rule. There is no random-ground fallback: if the road graph or a valid road node is unavailable, the vehicle is skipped with a diagnostic and can be retried on a later reinforcement wave.
+- Vehicle spawn candidates are kept at least 260 m from the target (Bradley: 300 m). Foot scientists now spawn at approximately 130–170 m, and Arctic reinforcements at 150–190 m, instead of the previous 250–280 m range.
+- Scientist brain, navigator and RustNav agent are re-enabled after dismount. The navigator receives a one-time destination toward the wanted player, target memory is refreshed, and home/roam movement limits are raised to 500 m to reduce native AI returning to its original spawn point. No repeated forced-navigation loop was reintroduced.
+- A 2-second watchdog removes a wanted scientist only when it is unmounted/unparented, has remained stationary for 35 seconds, is at least 65 m from its target, and has passed the 20-second spawn grace period. Very large single-sample position jumps (70 m or more), and suspicious jumps back to the original spawn position, are logged and culled.
+- A vehicle with no measured movement for 45 seconds after its initial 20-second grace period is removed, except during the short arrival/dismount cleanup states. Existing vehicle-death recovery is used to release and restore its crew.
+- Scripted vehicle cleanup is identified separately from player-caused vehicle destruction, so plugin cleanup does not create an unrelated explosion effect. The established road-following chase and return routing behavior is otherwise retained.
+- **Source-level candidate only.** The branch and source have been checked on GitHub, but this revision has not been compiled against the live Rust server assemblies or tested in-game. The server compiler and live NPC/vehicle behavior must confirm it before treating beta8 as stable.
 
 ## BerriesWanted 39.1.0-beta7 — native AI and server-load correction
 
