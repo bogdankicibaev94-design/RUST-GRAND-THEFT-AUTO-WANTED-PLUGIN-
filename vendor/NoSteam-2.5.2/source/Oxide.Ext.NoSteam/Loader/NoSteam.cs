@@ -1,4 +1,3 @@
-using ConVar;
 using Oxide.Core;
 using Oxide.Core.Logging;
 using Oxide.Core.Plugins;
@@ -19,27 +18,21 @@ namespace Oxide.Ext.NoSteam.Loader
 
         internal static void InitPlugin()
         {
-            Output("[NoSteam] Adapted source build 2.5.3" +
+            Output("[SteamIdentityBridge] Targeted Steam network-identity workaround" +
                 "\n Harmony: 2.3.1.1" +
-                "\n Steam/EAC hooks are initialized from the local server assemblies.");
-
-            Init();
+                "\n Allowlisted Steam IDs: " + (Utils.Config.configData == null ? "(config unavailable)" : Utils.Config.configData.SteamAuthBypassIDs) +
+                "\n Native EAC remains enabled; server encryption and other Rust patches are unchanged.");
 
             try
             {
                 Core.Start();
+                Output("[SteamIdentityBridge] Harmony hooks installed.");
             }
             catch (Exception ex)
             {
-                Output("Error patching: " + ex);
+                Output("SteamIdentityBridge initialization failed: " + ex);
                 throw;
             }
-        }
-
-        private static void Init()
-        {
-            // The current Rust build exposes server.encryption, but no server.secure field.
-            Server.encryption = 0;
         }
 
         internal static void Output(string text)
