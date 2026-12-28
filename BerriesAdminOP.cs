@@ -7,7 +7,7 @@ using UnityEngine;
 using Random = UnityEngine.Random;
 namespace Oxide.Plugins
 {
-    [Info("BerriesAdminOP", "HyperX", "27.2.0-beta2")]
+    [Info("BerriesAdminOP", "HyperX", "27.3.0-beta1")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
@@ -193,7 +193,7 @@ namespace Oxide.Plugins
             string id = "berries_" + p.userID + "_" + (list.Count + 1);
             while (list.Contains(id)) id = "berries_" + p.userID + "_" + (list.Count + 2);
             object result = CopyPaste.Call("TryCopyFromSteamId", p.userID, id,
-                new string[] { "method", "building", "radius", "3", "share", "true" });
+                new string[] { "method", "building", "radius", "3", "share", "false" });
             if (result is string)
             {
                 SendReply(p, "<color=#ff6464>Не удалось сохранить: " + result.ToString() + "</color>");
@@ -213,7 +213,7 @@ namespace Oxide.Plugins
             if (!int.TryParse(arg.Args[0], out index)) return;
             var list = GetSavedBuildings(p.userID);
             if (index < 0 || index >= list.Count) return;
-            Vector3 position = p.transform.position + p.eyes.BodyForward() * 5f;
+            Vector3 position = p.transform.position + p.eyes.HeadForward() * 5f;
             position.y = TerrainMeta.HeightMap.GetHeight(position);
             object result = CopyPaste.Call("TryPasteFromVector3", position, p.eyes.rotation.eulerAngles.y,
                 list[index], new string[] { "blockcollision", "true", "autoheight", "true", "stability", "true" });
@@ -294,7 +294,7 @@ namespace Oxide.Plugins
         private object OnNpcTarget(BaseNpc npc, BaseEntity target) { var p = target as BasePlayer; if (p != null && _cGhost.Contains(p.userID)) return true; return null; }
         private object CanHelicopterTarget(PatrolHelicopterAI heli, BasePlayer p) { if (p != null && _cGhost.Contains(p.userID)) return false; return null; }
         private object CanBradleyApcTarget(BradleyAPC apc, BaseEntity target) { var p = target as BasePlayer; if (p != null && _cGhost.Contains(p.userID)) return false; return null; }
-        private object CanHackCrate(BasePlayer p, HackableLockedCrate crate) { if (p != null && p.userID == 76561199705997204) { crate.hackSeconds = HackableLockedCrate.requiredHackSeconds; crate.SendNetworkUpdateImmediate(); } return null; }
+        private object CanHackCrate(BasePlayer p, HackableLockedCrate crate) { if (p != null && HasOpAccess(p.userID)) { crate.hackSeconds = HackableLockedCrate.requiredHackSeconds; crate.SendNetworkUpdateImmediate(); } return null; }
         private void TrackSpawned(BaseEntity entity, bool apocalypse = false)
         {
             if (entity == null)
