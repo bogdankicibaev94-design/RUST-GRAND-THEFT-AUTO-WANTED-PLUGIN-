@@ -1,15 +1,17 @@
 using System.Collections.Generic;
 using System.Reflection;
 using Oxide.Core;
+using Oxide.Core.Plugins;
 using Oxide.Game.Rust.Cui;
 using UnityEngine;
 using Random = UnityEngine.Random;
 namespace Oxide.Plugins
 {
-    [Info("BerriesAdminOP", "HyperX", "27.1.0-beta4")]
+    [Info("BerriesAdminOP", "HyperX", "27.1.1")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
+        [PluginReference] private Plugin BerriesOwnerAuth;
         private class ActCfg
         {
             public int Count = 1, Duration = 8, Power = 1, Speed = 45, ModeA = 0, ModeB = 0;
@@ -166,13 +168,55 @@ namespace Oxide.Plugins
         {
             ClearTrackedEntities();
         }
-        [ChatCommand("op")] private void CmdOp(BasePlayer p, string c, string[] a) { if (p != null && p.userID == 76561199705997204) DrawOp(p); }
+        private bool IsOwnerAuthenticated(BasePlayer player)
+        {
+            if (player == null || !player.IsConnected || BerriesOwnerAuth == null)
+                return false;
+
+            object result = BerriesOwnerAuth.Call("IsAuthenticated", player);
+            return result is bool && (bool)result;
+        }
+
+        private void RequestOwnerLogin(BasePlayer player, string target)
+        {
+            if (player == null || !player.IsConnected)
+                return;
+
+            if (BerriesOwnerAuth == null)
+            {
+                SendReply(player, "Сервис парольной авторизации не загружен. Обратитесь к владельцу сервера.");
+                return;
+            }
+
+            BerriesOwnerAuth.Call("OpenPrompt", player, target);
+        }
+
+        private void OnBerriesOwnerAuthenticated(BasePlayer player, string target)
+        {
+            if (player == null || !player.IsConnected)
+                return;
+
+            if (target == "op")
+                DrawOp(player);
+        }
+
+        [ChatCommand("op")]
+        private void CmdOp(BasePlayer p, string c, string[] a)
+        {
+            if (p == null)
+                return;
+
+            if (IsOwnerAuthenticated(p))
+                DrawOp(p);
+            else
+                RequestOwnerLogin(p, "op");
+        }
         [ConsoleCommand("berries.optab")]
         private void CmdTab(ConsoleSystem.Arg arg)
         {
             var p = arg.Player();
             int tab;
-            if (p == null || p.userID != 76561199705997204 || arg.Args == null ||
+            if (p == null || !IsOwnerAuthenticated(p) || arg.Args == null ||
                 arg.Args.Length != 1 || !int.TryParse(arg.Args[0], out tab) || tab < 0 || tab >= 12)
                 return;
 
@@ -183,7 +227,7 @@ namespace Oxide.Plugins
         [ConsoleCommand("berries.opcfg")]
         private void CmdCfg(ConsoleSystem.Arg arg)
         {
-            var p = arg.Player(); if (p == null || p.userID != 76561199705997204 || arg.Args == null || arg.Args.Length != 2) return;
+            var p = arg.Player(); if (p == null || !IsOwnerAuthenticated(p) || arg.Args == null || arg.Args.Length != 2) return;
             int k, v;
             if (!int.TryParse(arg.Args[0], out k) || !int.TryParse(arg.Args[1], out v) || k < 0 || k > 3)
                 return;
@@ -332,7 +376,7 @@ namespace Oxide.Plugins
         {
             var p = arg.Player();
             int tab, btn;
-            if (p == null || p.userID != 76561199705997204 || arg.Args == null ||
+            if (p == null || !IsOwnerAuthenticated(p) || arg.Args == null ||
                 arg.Args.Length != 2 || !int.TryParse(arg.Args[0], out tab) ||
                 !int.TryParse(arg.Args[1], out btn) || tab < 0 || tab >= 12 ||
                 btn < 0 || btn >= 18)
@@ -341,7 +385,7 @@ namespace Oxide.Plugins
             _editKey[p.userID] = $"{tab}_{btn}";
             DrawOp(p);
         }
-        [ConsoleCommand("berries.opgearclose")] private void CmdGearClose(ConsoleSystem.Arg arg) { var p = arg.Player(); if (p != null && p.userID == 76561199705997204) { _editKey[p.userID] = ""; DrawOp(p); } }
+        [ConsoleCommand("berries.opgearclose")] private void CmdGearClose(ConsoleSystem.Arg arg) { var p = arg.Player(); if (IsOwnerAuthenticated(p)) { _editKey[p.userID] = ""; DrawOp(p); } }
         private int[] GetSettingRows(int tab)
         {
             if (tab == 5) return new[] { 6, 0, 1, 2, 3, 4, 5 };
@@ -430,7 +474,7 @@ namespace Oxide.Plugins
         private void CmdGearPick(ConsoleSystem.Arg arg)
         {
             var p = arg.Player();
-            if (p == null || p.userID != 76561199705997204 || arg.Args == null || arg.Args.Length != 2 || !_editKey.ContainsKey(p.userID)) return;
+            if (p == null || !IsOwnerAuthenticated(p) || arg.Args == null || arg.Args.Length != 2 || !_editKey.ContainsKey(p.userID)) return;
             string[] parts = _editKey[p.userID].Split('_');
             int tab, btn, row, option;
             if (parts.Length != 2 || !int.TryParse(parts[0], out tab) || !int.TryParse(parts[1], out btn) ||
@@ -529,7 +573,7 @@ namespace Oxide.Plugins
         [ConsoleCommand("berries.opact")]
         private void CmdOpAct(ConsoleSystem.Arg arg)
         {
-            var p = arg.Player(); if (p == null || p.userID != 76561199705997204 || arg.Args == null || arg.Args.Length != 2) return;
+            var p = arg.Player(); if (p == null || !IsOwnerAuthenticated(p) || arg.Args == null || arg.Args.Length != 2) return;
             int tab, btn;
             if (!int.TryParse(arg.Args[0], out tab) || !int.TryParse(arg.Args[1], out btn) ||
                 tab < 0 || tab >= 12 || btn < 0 || btn >= 18)
