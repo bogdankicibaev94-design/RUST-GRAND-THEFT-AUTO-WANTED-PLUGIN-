@@ -12,7 +12,7 @@ Scope: all 14 C# plugin files currently present in the repository.
 |---|---:|---|---|
 | `BerriesAdminOP` | 27.1.0-beta4 | Admin/OP interface, actions and server controls | `/op` |
 | `BerriesBotsAndLoot` | 1.0.0 | Bot/entity and loot behavior hooks | — |
-| `BerriesCore` | 4.1.0 (candidate) | Accurate live server information, welcome UI, PvE protection and x3 gather hooks | `/info` |
+| `BerriesCore` | 4.1.1 (candidate) | Accurate live server information, welcome UI, PvE protection and x3 gather hooks | `/info` |
 | `BerriesDungeonsAndQoL` | 6.0.0 | Backpack, home points and building removal workflow | `/bp`, `/sethome`, `/home`, `/remove` |
 | `BerriesKits` | 1.0.1 (candidate) | Owner-only scientist outfit profile editor for Wanted divisions | `/bkits` (owner only) |
 | `BerriesLoadouts` | 1.0.4 (candidate) | Owner-only outfit/armor presets; chat, middle-mouse and direct console actions restricted to owner | `/loadouts` (owner only; middle-mouse owner only) |
