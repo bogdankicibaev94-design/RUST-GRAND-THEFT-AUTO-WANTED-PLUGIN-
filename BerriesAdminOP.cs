@@ -19,6 +19,7 @@ using System.Diagnostics;
 #endif
 using System.Reflection;
 using Oxide.Core;
+using Oxide.Core.Libraries;
 using Oxide.Core.Plugins;
 using Oxide.Game.Rust.Cui;
 using UnityEngine;
@@ -54,10 +55,12 @@ namespace Oxide.Plugins
  * 
  */
 
-    [Info("BerriesAdminOP", "HyperX", "27.3.0-beta1")]
+    [Info("BerriesAdminOP", "HyperX", "27.4.0-beta1")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
+        private readonly Oxide.Core.Libraries.Permission _embeddedPermission = Interface.Oxide.GetLibrary<Oxide.Core.Libraries.Permission>();
+        private readonly Oxide.Core.Libraries.Lang _embeddedLang = Interface.Oxide.GetLibrary<Oxide.Core.Libraries.Lang>();
         private const string SavedBuildingsFile = "BerriesAdminOP_SavedBuildings";
         private Dictionary<ulong, List<string>> _savedBuildings = new Dictionary<ulong, List<string>>();
         private const ulong OwnerSteamId = 76561199705997204UL;
@@ -481,7 +484,7 @@ namespace Oxide.Plugins
             ui.Add(new CuiPanel { Image = { Color = "0.025 0.027 0.032 0.99" }, RectTransform = { AnchorMin = "0.025 0.035", AnchorMax = "0.975 0.965" }, CursorEnabled = true }, "Overlay", OpUI);
             ui.Add(new CuiPanel { Image = { Color = "0.62 0.035 0.075 1" }, RectTransform = { AnchorMin = "0 0.925", AnchorMax = "1 1" } }, OpUI);
             ui.Add(new CuiLabel { Text = { Text = "BERRIES  /  ADMIN CONTROL", FontSize = 21, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0.025 0.925", AnchorMax = "0.70 1" } }, OpUI);
-            ui.Add(new CuiLabel { Text = { Text = "CONTROL CENTER  •  27.2", FontSize = 11, Align = TextAnchor.MiddleRight, Color = "1 0.78 0.80 1" }, RectTransform = { AnchorMin = "0.70 0.925", AnchorMax = "0.94 1" } }, OpUI);
+            ui.Add(new CuiLabel { Text = { Text = "CONTROL CENTER  •  27.4", FontSize = 11, Align = TextAnchor.MiddleRight, Color = "1 0.78 0.80 1" }, RectTransform = { AnchorMin = "0.70 0.925", AnchorMax = "0.94 1" } }, OpUI);
             ui.Add(new CuiButton { Button = { Close = OpUI, Color = "0.13 0.13 0.16 1" }, RectTransform = { AnchorMin = "0.95 0.938", AnchorMax = "0.985 0.985" }, Text = { Text = "×", FontSize = 21, Align = TextAnchor.MiddleCenter } }, OpUI);
 
             string[] tabs = { "АВИАЦИЯ", "ЧИНУКИ", "ЯЩИКИ", "ТЕХНИКА", "БОТЫ", "АПОКАЛИПСИС", "ЧИТЫ СЕБЕ", "ОРУЖИЕ", "РЕСУРСЫ", "ТУРЕЛИ / МИНЫ", "ПОГОДА / МИР", "ТЕЛЕПОРТ", "ТЕСТЫ АГЕНТА", "СОХР. ПОСТРОЙКИ" };
@@ -1191,11 +1194,11 @@ namespace Oxide.Plugins
 
         private void InitEmbeddedCopyPaste()
         {
-            permission.RegisterPermission(_copyPermission, this);
-            permission.RegisterPermission(_listPermission, this);
-            permission.RegisterPermission(_pastePermission, this);
-            permission.RegisterPermission(_pastebackPermission, this);
-            permission.RegisterPermission(_undoPermission, this);
+            _embeddedPermission.RegisterPermission(_copyPermission, this);
+            _embeddedPermission.RegisterPermission(_listPermission, this);
+            _embeddedPermission.RegisterPermission(_pastePermission, this);
+            _embeddedPermission.RegisterPermission(_pastebackPermission, this);
+            _embeddedPermission.RegisterPermission(_undoPermission, this);
 
             var compiledLangs = new Dictionary<string, Dictionary<string, string>>();
 
@@ -1212,7 +1215,7 @@ namespace Oxide.Plugins
 
             foreach (var cLangs in compiledLangs)
             {
-                lang.RegisterMessages(cLangs.Value, this, cLangs.Key);
+                _embeddedLang.RegisterMessages(cLangs.Value, this, cLangs.Key);
             }
 
             LoadVariables();
@@ -1358,7 +1361,7 @@ namespace Oxide.Plugins
 
         private object TryCopyFromSteamId(ulong userId, string filename, string[] args, Action callback = null)
         {
-            var player = players.FindPlayerById(userId.ToString())?.Object as BasePlayer;
+            var player = BasePlayer.FindByID(userId);
             if (player == null)
                 return Lang("NOT_FOUND_PLAYER");
 
@@ -1378,7 +1381,7 @@ namespace Oxide.Plugins
         private object TryPasteFromSteamId(ulong userId, string filename, string[] args, Action callback = null,
             Action<BaseEntity> callbackSpawned = null)
         {
-            var player = players.FindPlayerById(userId.ToString())?.Object as BasePlayer;
+            var player = BasePlayer.FindByID(userId);
             if (player == null)
                 return Lang("NOT_FOUND_PLAYER");
 
@@ -2547,7 +2550,7 @@ namespace Oxide.Plugins
         }
 
         private string Lang(string key, string userId = null, params object[] args) =>
-            string.Format(lang.GetMessage(key, this, userId), args);
+            string.Format(_embeddedLang.GetMessage(key, this, userId), args);
 
         private Vector3 NormalizePosition(Vector3 initialPos, Vector3 currentPos, float diffRot)
         {
