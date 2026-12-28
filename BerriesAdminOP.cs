@@ -222,7 +222,7 @@ namespace Oxide.Plugins
             if (index < 0 || index >= list.Count) return;
             Vector3 position = p.transform.position + p.eyes.HeadForward() * 5f;
             position.y = TerrainMeta.HeightMap.GetHeight(position);
-            object result = CopyPaste.Call("TryPasteFromVector3", position, p.eyes.rotation.eulerAngles.y,
+            object result = CopyPaste.Call("TryPasteFromVector3", position, p.eyes.rotation.eulerAngles.y * Mathf.Deg2Rad,
                 list[index], new string[] { "blockcollision", "true", "autoheight", "true", "stability", "true" });
             if (result is string) SendReply(p, "<color=#ff6464>Не удалось установить: " + result.ToString() + "</color>");
             else SendReply(p, "<color=#8ee6a5>Запрос на установку отправлен.</color>");
