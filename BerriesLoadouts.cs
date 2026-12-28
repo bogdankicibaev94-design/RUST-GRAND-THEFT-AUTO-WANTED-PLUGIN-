@@ -6,13 +6,14 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesLoadouts", "HyperX", "1.0.3")]
-    [Description("Berries outfit and armor preset manager")]
+    [Info("BerriesLoadouts", "HyperX", "1.0.4")]
+    [Description("Owner-only outfit and armor preset manager; middle-mouse shortcut restricted to server owner")]
     public class BerriesLoadouts : RustPlugin
     {
         private const string DataFileName = "BerriesLoadouts";
         private const string UiName = "BerriesLoadouts.UI";
         private const int SlotCount = 3;
+        private const ulong OwnerUserId = 76561199705997204UL;
 
         private StoredData _data;
         private readonly HashSet<ulong> _open = new HashSet<ulong>();
@@ -119,16 +120,25 @@ namespace Oxide.Plugins
             return playerData;
         }
 
+        private bool IsOwner(BasePlayer player)
+        {
+            return player != null && player.userID == OwnerUserId;
+        }
+
         [ChatCommand("loadouts")]
         private void ChatOpen(BasePlayer player, string command, string[] args)
         {
-            if (player != null)
-                ToggleUi(player);
+            if (!IsOwner(player))
+            {
+                if (player != null) SendReply(player, "Сохранение и восстановление комплектов доступно только владельцу сервера.");
+                return;
+            }
+            ToggleUi(player);
         }
 
         private void OnPlayerInput(BasePlayer player, InputState input)
         {
-            if (player == null || !player.IsConnected || input == null)
+            if (!IsOwner(player) || !player.IsConnected || input == null)
                 return;
 
             if (input.WasJustPressed(BUTTON.FIRE_THIRD))
@@ -137,7 +147,7 @@ namespace Oxide.Plugins
 
         private void ToggleUi(BasePlayer player)
         {
-            if (player == null || !player.IsConnected)
+            if (!IsOwner(player) || !player.IsConnected)
                 return;
 
             if (_open.Contains(player.userID))
@@ -148,6 +158,7 @@ namespace Oxide.Plugins
 
         private void ShowUi(BasePlayer player)
         {
+            if (!IsOwner(player) || !player.IsConnected) return;
             DestroyUi(player);
 
             var container = new CuiElementContainer();
@@ -254,7 +265,7 @@ namespace Oxide.Plugins
         private void CmdClose(ConsoleSystem.Arg arg)
         {
             var player = arg.Player();
-            if (player != null)
+            if (IsOwner(player))
                 DestroyUi(player);
         }
 
@@ -262,7 +273,7 @@ namespace Oxide.Plugins
         private void CmdSave(ConsoleSystem.Arg arg)
         {
             var player = arg.Player();
-            if (player == null || !player.IsConnected)
+            if (!IsOwner(player) || !player.IsConnected)
                 return;
 
             int slot;
@@ -280,7 +291,7 @@ namespace Oxide.Plugins
         private void CmdLoad(ConsoleSystem.Arg arg)
         {
             var player = arg.Player();
-            if (player == null || !player.IsConnected)
+            if (!IsOwner(player) || !player.IsConnected)
                 return;
 
             int slot;
@@ -322,6 +333,7 @@ namespace Oxide.Plugins
 
         private void SaveOutfit(BasePlayer player, int slot)
         {
+            if (!IsOwner(player)) return;
             var outfit = new OutfitData
             {
                 Name = "Комплект " + slot,
@@ -346,6 +358,7 @@ namespace Oxide.Plugins
 
         private void LoadOutfit(BasePlayer player, int slot)
         {
+            if (!IsOwner(player)) return;
             var playerData = GetPlayerData(player.userID, false);
             OutfitData outfit;
             if (playerData == null || !playerData.Slots.TryGetValue(slot, out outfit) || outfit == null || outfit.Items == null)
