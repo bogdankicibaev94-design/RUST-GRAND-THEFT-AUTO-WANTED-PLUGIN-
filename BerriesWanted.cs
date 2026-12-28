@@ -4,9 +4,10 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta8")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta9")]
     public class BerriesWanted : RustPlugin
     {
+        private const ulong OwnerUserId = 76561199705997204UL;
         private const string WantedUI = "Berries_Wanted_UI";
         private const int MaxWantedEntities = 200;
         private const int MaxWantedEntitiesPerPlayer = 32;
@@ -34,6 +35,9 @@ namespace Oxide.Plugins
         private readonly Dictionary<string, float> _wantedNpcSpawnTimes = new Dictionary<string, float>();
         private readonly Dictionary<string, float> _wantedNpcLastMoveTimes = new Dictionary<string, float>();
         private readonly HashSet<string> _scriptedVehicleCleanupIds = new HashSet<string>();
+        private readonly HashSet<ulong> _wantedNpcUserIds = new HashSet<ulong>();
+        private readonly HashSet<string> _allowedWantedLootWeapons = new HashSet<string> { "pistol.eoka", "pistol.revolver", "shotgun.waterpipe", "bow.hunting", "crossbow", "knife.bone", "machete", "salvaged.sword" };
+        private readonly HashSet<string> _allowedWantedLootAmmo = new HashSet<string> { "ammo.pistol", "ammo.shotgun", "arrow.wooden" };
         private bool _roadGraphReady;
         private float _nextRoadGraphRetry;
         private class WantedState { public int Stars = 0, Kills = 0; public float HideTimer = 0f, NextWave = 0f, NextUiUpdate = 0f, NextZoneUpdate = 0f; public Vector3 SearchPos; public MapMarkerGenericRadius Zone; public List<BaseEntity> Squad = new List<BaseEntity>(); public List<ChaseVeh> Cars = new List<ChaseVeh>(); }
@@ -64,7 +68,7 @@ namespace Oxide.Plugins
             CuiHelper.DestroyUi(p, WantedUI + ".Status");
             CuiHelper.DestroyUi(p, WantedUI);
         }
-        private void Unload() { foreach (var p in BasePlayer.activePlayerList) DestroyWantedUI(p); foreach (var kv in _st) ClearAll(kv.Value); }
+        private void Unload() { foreach (var p in BasePlayer.activePlayerList) DestroyWantedUI(p); foreach (var kv in _st) ClearAll(kv.Value); _wantedNpcUserIds.Clear(); }
         private void KillWantedVehicle(BaseVehicle vehicle)
         {
             if (vehicle == null || vehicle.IsDestroyed) return;
@@ -99,7 +103,18 @@ namespace Oxide.Plugins
             s.Cars.Clear();
             if (s.Zone != null && !s.Zone.IsDestroyed) s.Zone.Kill();
         }
-        [ChatCommand("wanted")] private void CmdW(BasePlayer p, string c, string[] a) { if (p != null) { int lvl = (a.Length > 0 && int.TryParse(a[0], out int v)) ? Mathf.Clamp(v, 1, 6) : 1; SetStars(p, lvl, "УРОВЕНЬ ТРЕВОГИ GTA"); } }
+        [ChatCommand("wanted")]
+        private void CmdW(BasePlayer p, string c, string[] a)
+        {
+            if (p == null) return;
+            if (p.userID != OwnerUserId)
+            {
+                SendReply(p, "<color=#FF2A42>[Berries Wanted]</color> Ручное управление розыском доступно только владельцу сервера. Ваш розыск по игровым событиям работает автоматически.");
+                return;
+            }
+            int lvl = (a.Length > 0 && int.TryParse(a[0], out int v)) ? Mathf.Clamp(v, 1, 6) : 1;
+            SetStars(p, lvl, "УРОВЕНЬ ТРЕВОГИ GTA");
+        }
         [ChatCommand("nowanted")]
         private void CmdNoW(BasePlayer p, string c, string[] a)
         {
@@ -880,6 +895,7 @@ namespace Oxide.Plugins
             string key = bot.net.ID.ToString();
             float now = Time.realtimeSinceStartup;
             Vector3 position = bot.transform.position;
+            if (bot.userID != 0UL) _wantedNpcUserIds.Add(bot.userID);
             _wantedNpcLastPositions[key] = position;
             _wantedNpcSpawnPositions[key] = position;
             _wantedNpcSpawnTimes[key] = now;
@@ -1133,11 +1149,69 @@ namespace Oxide.Plugins
             }
         }
 
+        // Filter loot only for NPCs spawned by this Wanted plugin.
+        private BaseCorpse OnCorpsePopulate(BasePlayer npcPlayer, BaseCorpse corpse)
+        {
+            if (npcPlayer == null || corpse == null || !_wantedNpcUserIds.Contains(npcPlayer.userID))
+                return null;
+
+            ulong wantedNpcUserId = npcPlayer.userID;
+            timer.Once(0.15f, () => SanitizeWantedNpcCorpse(corpse, wantedNpcUserId, "post-populate"));
+            timer.Once(0.75f, () => SanitizeWantedNpcCorpse(corpse, wantedNpcUserId, "late-check"));
+            timer.Once(3f, () => _wantedNpcUserIds.Remove(wantedNpcUserId));
+            return null;
+        }
+
+        private void SanitizeWantedNpcCorpse(BaseCorpse corpse, ulong wantedNpcUserId, string stage)
+        {
+            if (corpse == null || corpse.IsDestroyed || corpse.containers == null)
+                return;
+
+            int removedWeapons = 0;
+            int removedAmmo = 0;
+            foreach (ItemContainer container in corpse.containers)
+            {
+                if (container == null || container.itemList == null)
+                    continue;
+
+                for (int i = container.itemList.Count - 1; i >= 0; i--)
+                {
+                    Item item = container.itemList[i];
+                    if (item == null || item.info == null)
+                        continue;
+
+                    string shortName = item.info.shortname ?? string.Empty;
+                    bool isWeapon = item.info.category == ItemCategory.Weapon;
+                    bool isAmmo = shortName.StartsWith("ammo.", StringComparison.OrdinalIgnoreCase) ||
+                                  shortName.StartsWith("arrow.", StringComparison.OrdinalIgnoreCase);
+
+                    if (isWeapon && !_allowedWantedLootWeapons.Contains(shortName))
+                    {
+                        item.Remove();
+                        removedWeapons++;
+                    }
+                    else if (isAmmo && !_allowedWantedLootAmmo.Contains(shortName))
+                    {
+                        item.Remove();
+                        removedAmmo++;
+                    }
+                }
+            }
+
+            if (removedWeapons > 0 || removedAmmo > 0)
+                Puts($"[BerriesWanted v39.1][LOOT_SANITIZE] npc={wantedNpcUserId} stage={stage} removedWeapons={removedWeapons} removedAmmo={removedAmmo}; allowed low-tier drops retained.");
+        }
+
         private void OnEntityDeath(BaseCombatEntity e, HitInfo info)
         {
             if (e == null) return;
             var deadNpc = e as HumanNPC;
-            if (deadNpc != null && deadNpc.net != null) ForgetWantedNpc(deadNpc.net.ID.ToString());
+            if (deadNpc != null)
+            {
+                if (deadNpc.net != null) ForgetWantedNpc(deadNpc.net.ID.ToString());
+                ulong deadNpcUserId = deadNpc.userID;
+                timer.Once(5f, () => _wantedNpcUserIds.Remove(deadNpcUserId));
+            }
             if (e is BaseVehicle)
             {
                 var destroyedVehicle = e as BaseVehicle;
