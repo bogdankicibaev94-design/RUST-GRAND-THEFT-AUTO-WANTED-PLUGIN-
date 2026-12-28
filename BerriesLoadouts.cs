@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Requires: BerriesOwnerAuth
+using System;
 using System.Collections.Generic;
 using Oxide.Core;
 using Oxide.Core.Plugins;
