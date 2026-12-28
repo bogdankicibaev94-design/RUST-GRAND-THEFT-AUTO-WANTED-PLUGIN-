@@ -1,3 +1,4 @@
+// Requires: BerriesOwnerAuth
 using System.Collections.Generic;
 using System.Reflection;
 using Oxide.Core;
