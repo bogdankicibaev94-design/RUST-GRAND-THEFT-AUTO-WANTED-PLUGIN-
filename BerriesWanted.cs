@@ -19,7 +19,7 @@ namespace Oxide.Plugins
         private string _roadSci = RoadScientistPrefab;
         private string _rigSci = OilRigScientistPrefab;
         private string _heavySci = HeavyScientistPrefab;
-        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public bool ChaseFinalApproach; public bool MountingComplete; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; public int PendingMounts; public int MountSuccesses; public int MountFailures; public int WantedCrew; public HashSet<HumanNPC> PendingDismounts = new HashSet<HumanNPC>(); }
+        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public bool DriverStays; public bool ChaseFinalApproach; public bool MountingComplete; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; public int PendingMounts; public int MountSuccesses; public int MountFailures; public int WantedCrew; public HashSet<HumanNPC> PendingDismounts = new HashSet<HumanNPC>(); }
         private class WantedCrewSeat { public BaseMountable Mount; public bool IsDriver; }
         private class RoadNode { public Vector3 Pos; public int Road; public List<int> Links = new List<int>(); }
         private class RouteQueue : IComparable<RouteQueue> { public int Node; public float Distance; public int Serial; public int CompareTo(RouteQueue other) { int c = Distance.CompareTo(other.Distance); return c != 0 ? c : Serial.CompareTo(other.Serial); } }
@@ -304,6 +304,7 @@ namespace Oxide.Plugins
                         bool driverStays = cv.Driver != null && !cv.Driver.IsDestroyed &&
                                            !cv.Driver.IsDead() && cv.Driver.GetMounted() != null &&
                                            UnityEngine.Random.Range(0f, 1f) >= 0.60f;
+                        cv.DriverStays = driverStays;
                         Puts($"[BerriesWanted v39.1][DRIVER_DECISION] stays={driverStays} mounted={(cv.Driver != null && cv.Driver.GetMounted() != null)} id={(cv.Driver == null || cv.Driver.net == null ? "none" : cv.Driver.net.ID.ToString())}");
 
                         for (int i = 0; i < cv.Crew.Count; i++)
@@ -323,12 +324,23 @@ namespace Oxide.Plugins
                         cv.Route = null;
                         cv.RouteIndex = 0;
                         cv.StateTimer = 0f;
-                        if (!driverStays) cv.Driver = null;
-                        cv.State = 4;
-                        cv.StateTimer = 0.5f;
-                        Puts(driverStays
-                            ? "[BerriesWanted v39.1][DRIVER_REMAINS] Водитель остаётся в кабине; машина отправляется к ближайшему РТ."
-                            : "[BerriesWanted v39.1][DRIVER_LEFT] Экипаж высадился; машина отправляется к ближайшему РТ.");
+                        cv.Route = null;
+                        cv.RouteIndex = 0;
+                        cv.StateTimer = 0f;
+                        if (driverStays)
+                        {
+                            cv.State = 4;
+                            cv.StateTimer = 0.5f;
+                            Puts("[BerriesWanted v39.1][DRIVER_REMAINS] Водитель остаётся в кабине; машина с водителем отправляется к ближайшему РТ.");
+                        }
+                        else
+                        {
+                            cv.Driver = null;
+                            cv.DriverStays = false;
+                            cv.State = 5;
+                            cv.StateTimer = 8f;
+                            Puts("[BerriesWanted v39.1][DRIVER_LEFT] Водитель высадился; машина остаётся на месте и удалится после задержки.");
+                        }
                     }
                     else if (cv.State == 2)
                     {
@@ -348,6 +360,24 @@ namespace Oxide.Plugins
                     }
                     else if (cv.State == 4)
                     {
+                        if (cv.DriverStays && (cv.Driver == null || cv.Driver.IsDestroyed || cv.Driver.IsDead() || cv.Driver.GetMounted() == null))
+                        {
+                            var lostDriver = cv.Driver;
+                            cv.Driver = null;
+                            cv.DriverStays = false;
+                            cv.Route = null;
+                            cv.RouteIndex = 0;
+                            cv.State = 5;
+                            cv.StateTimer = 8f;
+                            if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                            if (lostDriver != null && !lostDriver.IsDestroyed && !lostDriver.IsDead())
+                            {
+                                cv.PendingDismounts.Add(lostDriver);
+                                timer.Once(0.15f, () => CompleteCrewDismount(cv, lostDriver, cv.Target, 0));
+                            }
+                            Puts("[BerriesWanted v39.1][DRIVER_LEFT_DURING_RETURN] Возврат остановлен: водитель покинул кабину или погиб.");
+                            continue;
+                        }
                         if (cv.PendingDismounts.Count > 0)
                         {
                             if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
