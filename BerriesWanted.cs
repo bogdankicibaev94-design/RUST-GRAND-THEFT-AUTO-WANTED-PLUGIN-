@@ -379,7 +379,7 @@ namespace Oxide.Plugins
                         (cv.Veh as ModularCar)?.engineController?.FinishStartingEngine();
                         if (cv.Target != null && Vector3.Distance(cv.Veh.transform.position, cv.Target.transform.position) > 150f)
                         {
-                            cv.Veh.Kill();
+                            KillWantedVehicle(cv.Veh);
                             kv.Value.Cars.RemoveAt(cIdx);
                             continue;
                         }
