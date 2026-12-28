@@ -1,5 +1,6 @@
 ﻿using HarmonyLib;
 using Oxide.Core;
+using Oxide.Ext.NoSteam.Utils;
 using System.Linq;
 
 namespace Oxide.Ext.NoSteam.Patches
