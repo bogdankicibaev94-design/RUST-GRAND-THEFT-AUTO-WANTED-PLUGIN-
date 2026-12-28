@@ -3,7 +3,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$projectDir = Join-Path $PSScriptRoot "Oxide.Ext.NoSteam"
+$projectDir = Join-Path (Join-Path $PSScriptRoot "source") "Oxide.Ext.NoSteam"
 $project = Join-Path $projectDir "Oxide.Ext.NoSteam.csproj"
 $managed = Join-Path $RustRoot "RustDedicated_Data\Managed"
 $output = Join-Path $projectDir "bin\Release\Oxide.Ext.NoSteam.dll"
