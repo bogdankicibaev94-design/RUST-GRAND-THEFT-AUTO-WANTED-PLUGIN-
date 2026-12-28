@@ -183,3 +183,10 @@ The following changes are committed on `fix/wanted-npc-navrestore-v40` as a draf
 - The live Rust `users.cfg` (`ownerid` / `moderatorid`) and uMod `oxide/users.json` / `oxide/groups.json` have **not** yet been audited from the running server. These must be checked separately before considering administrative access fully verified.
 - Compile all changed plugins using the exact server's `o.reload PluginName` commands and inspect the server compiler output. Runtime tests must verify: owner allowed/non-owner denied for each protected command; non-owner cannot open loadout with middle mouse or direct console; a Wanted corpse does not retain AK/LR/MP5/other unapproved weapons; normal NPC and world container loot is unchanged; `/info` reflects current settings.
 - This remains a draft candidate until these checks pass.
+
+## Session password access update — candidate
+
+- `BerriesOwnerAuth.cs` 1.0.0: shared in-memory session authentication for the OP panel and loadout manager; first-load password is generated randomly, stored as PBKDF2 hash + salt, and printed once to the server console. Five failed attempts trigger a two-minute per-player cooldown. Sessions are cleared on disconnect and plugin unload.
+- `BerriesAdminOP.cs` 27.1.1: `/op` prompts for the shared password; all OP-panel UI console endpoints require an authenticated session. The separate `CanHackCrate` owner-ID hook and unrelated chat/admin commands are intentionally unchanged.
+- `BerriesLoadouts.cs` 1.0.5: `/loadouts`, middle-mouse access, save/load UI actions, and private save/load methods require the same authenticated session. The session expires when the player disconnects.
+- This is a source-level candidate only. It has not been compiled or run on the user's Rust server. Load the auth plugin before the two dependent plugins and confirm the generated password in the server console before testing.
