@@ -24,14 +24,23 @@ namespace Oxide.Ext.NoSteam
         {
             DoPatch();
             SteamPatch.PatchSteamBeginPlayer();
-            SteamPatch.PatchSteamServerTags();
         }
 
         private static void DoPatch()
         {
             Harmony.DEBUG = false;
-            HarmonyInstance = new Harmony("com.github.rust.nosteam");
-            HarmonyInstance.PatchAll(Assembly.GetExecutingAssembly());
+            HarmonyInstance = new Harmony("com.berries.steamidentitybridge");
+
+            MethodInfo authMethod = typeof(Auth_Steam).GetMethod(nameof(Auth_Steam.ValidateConnecting));
+            MethodInfo authPrefix = typeof(SteamPatch.Auth_SteamPatch).GetMethod("Prefix", BindingFlags.Public | BindingFlags.Static);
+            MethodInfo beginMethod = typeof(Rust.Platform.Steam.SteamPlatform).GetMethod(nameof(Rust.Platform.Steam.SteamPlatform.BeginPlayerSession));
+            MethodInfo beginPostfix = typeof(SteamPatch.SteamPlatformBeginPlayer).GetMethod("HarmonyPostfix", BindingFlags.Public | BindingFlags.Static);
+
+            if (authMethod == null || authPrefix == null || beginMethod == null || beginPostfix == null)
+                throw new MissingMethodException("Required Rust Steam authentication methods were not found.");
+
+            HarmonyInstance.Patch(authMethod, new HarmonyMethod(authPrefix));
+            HarmonyInstance.Patch(beginMethod, null, new HarmonyMethod(beginPostfix));
         }
 
         internal static bool IsSteamAuthBypassAllowed(ulong steamId)
@@ -51,64 +60,6 @@ namespace Oxide.Ext.NoSteam
             }
 
             return false;
-        }
-
-        internal static int CountSteamPlayer()
-        {
-            int count = 0;
-            foreach (var player in BasePlayer.activePlayerList)
-            {
-                if (CheckIsSteamConnection(player.userID))
-                    count++;
-            }
-            return count;
-        }
-
-        internal static bool CheckIsSteamConnection(Connection connection)
-        {
-            if (connection == null)
-                return false;
-
-            var steamTicket = new SteamTicket(connection);
-            return steamTicket.clientVersion == SteamTicket.ClientVersion.Steam ||
-                   Rust.Defines.appID == 480;
-        }
-
-        internal static void CheckServerParameters()
-        {
-            if (ConVar.Server.encryption > 0)
-                Logger.Print("'server.encryption' should be '0' for NoSteam compatibility.");
-        }
-
-        internal static bool CheckIsSteamConnection(ulong userid)
-        {
-            if (Rust.Defines.appID == 480)
-                return true;
-
-            if (!StatusPlayers.ContainsKey(userid))
-                return false;
-
-            return StatusPlayers[userid] == BeginAuthResult.OK;
-        }
-
-        internal static bool CheckIsValidConnection(ulong userid, SteamTicket steamTicket)
-        {
-            if (!StatusPlayers.ContainsKey(userid))
-                return false;
-
-            bool authResult = false;
-            switch (StatusPlayers[userid])
-            {
-                case BeginAuthResult.OK:
-                case BeginAuthResult.GameMismatch:
-                    authResult = true;
-                    break;
-            }
-
-            if (!authResult || steamTicket == null || steamTicket.Token == null || steamTicket.Token.Length == 0)
-                return false;
-
-            return steamTicket.Ticket.SteamID == userid;
         }
     }
 }
