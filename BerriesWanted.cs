@@ -50,7 +50,7 @@ namespace Oxide.Plugins
             public float NextRocketAt;
             public Vector3 LastTargetPosition;
             public float LastTargetSampleAt;
-            public Vector3 TargetVelocity; public bool Crashing; public float CrashStartedAt;
+            public Vector3 TargetVelocity; public bool CrewVerified; public bool Crashing; public float CrashStartedAt;
         }
         private class WantedCargoHeli
         {
@@ -67,6 +67,7 @@ namespace Oxide.Plugins
             public Vector3 LastTargetPosition;
             public float LastTargetSampleAt;
             public Vector3 TargetVelocity;
+            public bool CrewVerified;
             public Vector3 OilRigPosition; public bool Crashing; public float CrashStartedAt; public bool Landed;
         }
         private class RoadNode { public Vector3 Pos; public int Road; public List<int> Links = new List<int>(); }
@@ -2009,6 +2010,7 @@ namespace Oxide.Plugins
 
                     if (mountedCrew == 2)
                     {
+                        record.CrewVerified = true;
                         Puts("[BerriesWanted][ATTACK_HELI_CREW_VERIFIED] crew=2/2 pilot=mounted gunner=mounted");
                         return;
                     }
@@ -2198,6 +2200,8 @@ namespace Oxide.Plugins
                     if (cargo == null || cargo.IsDestroyed || !state.CargoHelis.Contains(record)) return;
                     bool pilotMounted = record.Pilot != null && !record.Pilot.IsDestroyed && record.Pilot.GetMounted() == pilotSeat.Mount;
                     bool gunnerMounted = record.Gunner != null && !record.Gunner.IsDestroyed && record.Gunner.GetMounted() == gunnerSeat.Mount;
+                    if (pilotMounted && gunnerMounted)
+                        record.CrewVerified = true;
                     if (!pilotMounted || !gunnerMounted)
                     {
                         PrintError("[BerriesWanted][COW_CREW_INCOMPLETE] pilot=" + pilotMounted + " gunner=" + gunnerMounted +
@@ -2515,7 +2519,7 @@ namespace Oxide.Plugins
             if (heli == null || heli.Entity == null || heli.Entity.IsDestroyed ||
                 heli.Vehicle == null || heli.Vehicle.IsDestroyed) return;
 
-            if (!heli.Crashing && (heli.Pilot == null || heli.Pilot.IsDestroyed || heli.Pilot.IsDead()))
+            if (heli.CrewVerified && !heli.Crashing && (heli.Pilot == null || heli.Pilot.IsDestroyed || heli.Pilot.IsDead()))
             {
                 heli.Crashing = true;
                 heli.CrashStartedAt = now;
@@ -2635,7 +2639,7 @@ namespace Oxide.Plugins
             ScrapTransportHelicopter cargo = record.Vehicle;
             if (cargo == null || cargo.IsDestroyed) return;
 
-            if (!record.Crashing && (record.Pilot == null || record.Pilot.IsDestroyed || record.Pilot.IsDead()))
+            if (record.CrewVerified && !record.Crashing && (record.Pilot == null || record.Pilot.IsDestroyed || record.Pilot.IsDead()))
             {
                 record.Crashing = true;
                 record.CrashStartedAt = now;
