@@ -5,7 +5,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta24")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta25")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1928,8 +1928,10 @@ namespace Oxide.Plugins
             attackVehicle.liftFraction = 0.33f;
 
             // Fill the native fuel tank and start the engine so the rotors/audio and lift are active.
-            StorageContainer fuelContainer = attackVehicle.GetFuelSystem() == null
-                ? null : attackVehicle.GetFuelSystem().GetFuelContainer();
+            // IFuelSystem exposes a reduced interface; cast to EntityFuelSystem before accessing its fuel container.
+            EntityFuelSystem attackFuelSystem = attackVehicle.GetFuelSystem() as EntityFuelSystem;
+            StorageContainer fuelContainer = attackFuelSystem == null
+                ? null : attackFuelSystem.GetFuelContainer();
             if (fuelContainer != null && fuelContainer.inventory != null)
             {
                 Item fuelItem = ItemManager.CreateByName("lowgradefuel", 250);
