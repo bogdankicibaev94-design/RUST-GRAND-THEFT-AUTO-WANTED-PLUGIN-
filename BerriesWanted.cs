@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta16")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta17")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -26,6 +27,14 @@ namespace Oxide.Plugins
         private string _heavySci = HeavyScientistPrefab;
         private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public bool DriverStays; public bool ChaseFinalApproach; public bool MountingComplete; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; public int PendingMounts; public int MountSuccesses; public int MountFailures; public int WantedCrew; public Vector3 LastPosition; public float SpawnedAt; public float LastMovementAt; public HashSet<HumanNPC> PendingDismounts = new HashSet<HumanNPC>(); }
         private class WantedCrewSeat { public BaseMountable Mount; public bool IsDriver; }
+        private class WantedSniper
+        {
+            public HumanNPC Npc;
+            public Item WeaponItem;
+            public BasePlayer Target;
+            public float NextShotAt;
+            public string WeaponName;
+        }
         private class RoadNode { public Vector3 Pos; public int Road; public List<int> Links = new List<int>(); }
         private class RouteQueue : IComparable<RouteQueue> { public int Node; public float Distance; public int Serial; public int CompareTo(RouteQueue other) { int c = Distance.CompareTo(other.Distance); return c != 0 ? c : Serial.CompareTo(other.Serial); } }
         private readonly List<RoadNode> _roadNodes = new List<RoadNode>();
@@ -42,7 +51,7 @@ namespace Oxide.Plugins
         private readonly HashSet<string> _allowedWantedLootAmmo = new HashSet<string> { "ammo.pistol", "ammo.shotgun", "arrow.wooden" };
         private bool _roadGraphReady;
         private float _nextRoadGraphRetry;
-        private class WantedState { public int Stars = 0, Kills = 0; public float HideTimer = 0f, NextWave = 0f, NextUiUpdate = 0f, NextZoneUpdate = 0f; public Vector3 SearchPos; public MapMarkerGenericRadius Zone; public List<BaseEntity> Squad = new List<BaseEntity>(); public List<ChaseVeh> Cars = new List<ChaseVeh>(); }
+        private class WantedState { public int Stars = 0, Kills = 0; public float HideTimer = 0f, NextWave = 0f, NextUiUpdate = 0f, NextZoneUpdate = 0f; public Vector3 SearchPos; public MapMarkerGenericRadius Zone; public List<BaseEntity> Squad = new List<BaseEntity>(); public List<ChaseVeh> Cars = new List<ChaseVeh>(); public List<WantedSniper> Snipers = new List<WantedSniper>(); }
         private Dictionary<ulong, WantedState> _st = new Dictionary<ulong, WantedState>(); private HashSet<ulong> _disabled = new HashSet<ulong>();
         private WantedState GetSt(ulong id) { if (!_st.ContainsKey(id)) _st[id] = new WantedState(); return _st[id]; }
         private int GetTotalWantedEntityCount()
@@ -62,6 +71,7 @@ namespace Oxide.Plugins
             timer.Every(1f, () => TickWanted());
             timer.Every(0.25f, () => DriveCars());
             timer.Every(2f, () => TrackWantedNpcPositions());
+            timer.Every(0.5f, () => TickWantedSnipers());
             timer.Once(3f, () => BuildRoadGraph());
         }
         private void DestroyWantedUI(BasePlayer p)
@@ -103,6 +113,7 @@ namespace Oxide.Plugins
             }
             s.Squad.Clear();
             s.Cars.Clear();
+            s.Snipers.Clear();
             if (s.Zone != null && !s.Zone.IsDestroyed) s.Zone.Kill();
         }
         [ChatCommand("wanted")]
@@ -1517,6 +1528,393 @@ namespace Oxide.Plugins
                 }
             }
         }
+        private bool TryGetWantedSniperPosition(BasePlayer target, out Vector3 position, out Quaternion rotation)
+        {
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            if (target == null || !target.IsConnected) return false;
+
+            int mask = LayerMask.GetMask("Terrain", "World", "Construction", "Deployed", "Tree");
+            float bestScore = float.MinValue;
+            bool found = false;
+            Vector3 bestPoint = Vector3.zero;
+
+            for (int attempt = 0; attempt < 90; attempt++)
+            {
+                float angle = UnityEngine.Random.Range(0f, 360f);
+                float radius = UnityEngine.Random.Range(185f, 215f);
+                Vector3 candidate = target.transform.position +
+                    Quaternion.Euler(0f, angle, 0f) * Vector3.forward * radius;
+
+                float terrainY = TerrainMeta.HeightMap.GetHeight(candidate);
+                Vector3 rayStart = new Vector3(candidate.x, Mathf.Max(terrainY + 140f, target.transform.position.y + 120f), candidate.z);
+
+                RaycastHit hit;
+                if (!Physics.Raycast(rayStart, Vector3.down, out hit, 420f, mask, QueryTriggerInteraction.Ignore))
+                    continue;
+
+                if (hit.normal.y < 0.62f) continue;
+
+                float distance = GetHorizontalDistance(hit.point, target.transform.position);
+                if (distance < 175f || distance > 225f) continue;
+
+                string colliderName = hit.collider == null ? string.Empty : hit.collider.name.ToLowerInvariant();
+                bool tree = colliderName.Contains("tree") || colliderName.Contains("jungle") ||
+                            colliderName.Contains("forest") || colliderName.Contains("pine") ||
+                            colliderName.Contains("birch");
+                bool rock = colliderName.Contains("rock") || colliderName.Contains("boulder") ||
+                            colliderName.Contains("cliff") || colliderName.Contains("stone");
+                float heightAboveTerrain = hit.point.y - terrainY;
+                float heightAboveTarget = hit.point.y - target.transform.position.y;
+
+                // Only use a real raised surface: a tree branch/canopy, rock top or high ledge.
+                // If no safe elevated collider exists, do not put a sniper on ordinary flat ground.
+                if (tree && heightAboveTerrain < 1.4f) continue;
+                if (!tree && !rock && heightAboveTarget < 5f) continue;
+                if (rock && heightAboveTerrain < 1.5f && heightAboveTarget < 5f) continue;
+
+                float score = heightAboveTarget + (tree ? 30f : 0f) + (rock ? 12f : 0f);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestPoint = hit.point + Vector3.up * 0.18f;
+                    found = true;
+                }
+            }
+
+            if (!found) return false;
+            position = bestPoint;
+            Vector3 look = target.transform.position - position;
+            look.y = 0f;
+            rotation = look.sqrMagnitude > 0.01f ? Quaternion.LookRotation(look.normalized) : Quaternion.identity;
+            return true;
+        }
+
+        private void SpawnWantedSniper(WantedState state, BasePlayer target)
+        {
+            if (state == null || target == null || !target.IsConnected || state.Snipers.Count >= 2 ||
+                state.Squad.Count >= MaxWantedEntitiesPerPlayer || GetTotalWantedEntityCount() >= MaxWantedEntities)
+                return;
+
+            Vector3 spawnPosition;
+            Quaternion spawnRotation;
+            if (!TryGetWantedSniperPosition(target, out spawnPosition, out spawnRotation))
+            {
+                Puts("[BerriesWanted][SNIPER_SPAWN_SKIPPED] No safe elevated tree/rock position in the 185-215m ring.");
+                return;
+            }
+
+            const string prefab = HeavyScientistPrefab;
+            HumanNPC npc = GameManager.server.CreateEntity(prefab, spawnPosition, spawnRotation) as HumanNPC;
+            if (npc == null)
+            {
+                PrintWarning("[BerriesWanted][SNIPER_CREATE_FAILED] Heavy scientist prefab did not create a HumanNPC.");
+                return;
+            }
+
+            npc.enableSaving = false;
+            npc.Spawn();
+            npc.CancelInvoke("CheckStuck");
+            npc.InitializeHealth(300f, 300f);
+
+            var record = new WantedSniper
+            {
+                Npc = npc,
+                Target = target,
+                NextShotAt = Time.realtimeSinceStartup + 10f
+            };
+
+            state.Squad.Add(npc);
+            state.Snipers.Add(record);
+
+            // Snipers are intentionally excluded from RegisterWantedNpc/TrackWantedNpcPositions:
+            // they are fixed-position manual marksmen, not roaming/navmesh responders.
+            timer.Once(0.6f, () => EquipWantedSniper(record, 0));
+            Puts($"[BerriesWanted][SNIPER_SPAWNED] id={(npc.net == null ? "?" : npc.net.ID.ToString())} pos={spawnPosition} distance={GetHorizontalDistance(spawnPosition, target.transform.position):0.0}m.");
+        }
+
+        private void EquipWantedSniper(WantedSniper sniper, int retry)
+        {
+            if (sniper == null || sniper.Npc == null || sniper.Npc.IsDestroyed || sniper.Npc.IsDead())
+                return;
+
+            HumanNPC npc = sniper.Npc;
+            if (npc.inventory == null || npc.inventory.containerBelt == null ||
+                npc.inventory.containerWear == null)
+            {
+                if (retry < 8) timer.Once(0.35f, () => EquipWantedSniper(sniper, retry + 1));
+                else PrintWarning("[BerriesWanted][SNIPER_EQUIP_FAILED] NPC inventory did not initialize.");
+                return;
+            }
+
+            ItemContainer belt = npc.inventory.containerBelt;
+            ItemContainer main = npc.inventory.containerMain;
+            ItemContainer wear = npc.inventory.containerWear;
+
+            if (belt.itemList != null)
+            {
+                for (int i = belt.itemList.Count - 1; i >= 0; i--)
+                {
+                    Item item = belt.itemList[i];
+                    if (item != null && item.info != null && item.info.category == ItemCategory.Weapon)
+                        item.Remove();
+                }
+            }
+            if (main != null && main.itemList != null)
+            {
+                for (int i = main.itemList.Count - 1; i >= 0; i--)
+                {
+                    Item item = main.itemList[i];
+                    if (item != null && item.info != null && item.info.category == ItemCategory.Weapon)
+                        item.Remove();
+                }
+            }
+
+            wear.Clear();
+            Item suit = ItemManager.CreateByName("hazmatsuit.arcticsuit", 1);
+            if (suit == null || !suit.MoveToContainer(wear))
+            {
+                if (suit != null) suit.Remove();
+                Puts("[BerriesWanted][SNIPER_SUIT_FAILED] Arctic Suit hazmatsuit.arcticsuit is unavailable; trying native arctic scientist suit.");
+                suit = ItemManager.CreateByName("hazmatsuit_scientist_arctic", 1);
+                if (suit != null && !suit.MoveToContainer(wear)) suit.Remove();
+            }
+
+            // Bolt is selected 75% of the time; L96 is selected 25%.
+            bool bolt = UnityEngine.Random.Range(0, 100) < 75;
+            string weaponName = bolt ? "rifle.bolt" : "rifle.l96";
+            Item weaponItem = ItemManager.CreateByName(weaponName, 1);
+            if (weaponItem == null)
+            {
+                PrintWarning($"[BerriesWanted][SNIPER_WEAPON_FAILED] Could not create {weaponName}.");
+                return;
+            }
+            if (!weaponItem.MoveToContainer(belt))
+            {
+                weaponItem.Remove();
+                PrintWarning($"[BerriesWanted][SNIPER_WEAPON_FAILED] No belt slot for {weaponName}.");
+                return;
+            }
+
+            int applied = 0;
+            if (bolt)
+            {
+                // A fixed 8x scope is the common option. The variable scope is the 16x option.
+                string scope = UnityEngine.Random.Range(0, 100) < 75
+                    ? "weapon.mod.small.scope"
+                    : "weapon.mod.8x.scope";
+                AddWantedWeaponMod(weaponItem, scope, ref applied);
+            }
+            else
+            {
+                AddWantedWeaponMod(weaponItem, "weapon.mod.8x.scope", ref applied);
+            }
+
+            if (UnityEngine.Random.Range(0, 100) < 40)
+                AddWantedWeaponMod(weaponItem, "weapon.mod.lasersight", ref applied);
+            if (UnityEngine.Random.Range(0, 100) < 5)
+                AddWantedWeaponMod(weaponItem, "weapon.mod.silencer", ref applied);
+
+            BaseProjectile held = weaponItem.GetHeldEntity() as BaseProjectile;
+            if (held != null && held.primaryMagazine != null)
+            {
+                held.primaryMagazine.contents = held.primaryMagazine.capacity;
+                held.SendNetworkUpdateImmediate();
+            }
+
+            if (main != null)
+            {
+                Item ammo = ItemManager.CreateByName("ammo.rifle", 128);
+                if (ammo != null && !ammo.MoveToContainer(main))
+                    ammo.Remove();
+            }
+
+            weaponItem.MarkDirty();
+            npc.UpdateActiveItem(weaponItem.uid);
+            npc.SendNetworkUpdateImmediate();
+            sniper.WeaponItem = weaponItem;
+            sniper.WeaponName = weaponName;
+
+            // Disable both autonomous navigation and brain logic; the sniper is driven by TickWantedSnipers.
+            if (npc.Brain != null) npc.Brain.enabled = false;
+            BaseNavigator nav = npc.GetComponent<BaseNavigator>();
+            if (nav != null)
+            {
+                nav.enabled = false;
+                nav.CanUseNavMesh = false;
+                if (nav.Agent != null) nav.Agent.enabled = false;
+            }
+            SetUnityNavMeshAgentEnabled(npc, false);
+            var body = npc.GetComponent<Rigidbody>();
+            if (body != null)
+            {
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.isKinematic = true;
+                body.useGravity = false;
+            }
+            SetWantedSniperPosture(npc, true);
+            sniper.NextShotAt = Time.realtimeSinceStartup + 10f;
+
+            Puts($"[BerriesWanted][SNIPER_EQUIPPED] weapon={weaponName} scope={(bolt ? "small.scope 75% / variable 16x 25%" : "variable scope 16x 100%")} laser=40% militarySilencer=5% suit=hazmatsuit.arcticsuit.");
+        }
+
+        private void SetWantedSniperPosture(HumanNPC npc, bool aiming)
+        {
+            if (npc == null || npc.IsDestroyed) return;
+            try
+            {
+                FieldInfo modelField = typeof(BasePlayer).GetField("modelState", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                object modelState = modelField == null ? null : modelField.GetValue(npc);
+                if (modelState != null)
+                {
+                    SetReflectedBool(modelState, "ducked", true);
+                    SetReflectedBool(modelState, "aiming", aiming);
+                }
+            }
+            catch (Exception ex)
+            {
+                Puts("[BerriesWanted][SNIPER_POSTURE_WARNING] " + ex.Message);
+            }
+            npc.SendNetworkUpdateImmediate();
+        }
+
+        private void SetReflectedBool(object instance, string name, bool value)
+        {
+            if (instance == null) return;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            Type type = instance.GetType();
+            FieldInfo field = type.GetField(name, flags);
+            if (field != null && field.FieldType == typeof(bool))
+            {
+                field.SetValue(instance, value);
+                return;
+            }
+            PropertyInfo property = type.GetProperty(name, flags);
+            if (property != null && property.CanWrite && property.PropertyType == typeof(bool))
+                property.SetValue(instance, value, null);
+        }
+
+        private void TickWantedSnipers()
+        {
+            float now = Time.realtimeSinceStartup;
+            foreach (var kv in _st)
+            {
+                WantedState state = kv.Value;
+                for (int i = state.Snipers.Count - 1; i >= 0; i--)
+                {
+                    WantedSniper sniper = state.Snipers[i];
+                    if (sniper == null || sniper.Npc == null || sniper.Npc.IsDestroyed || sniper.Npc.IsDead())
+                    {
+                        state.Snipers.RemoveAt(i);
+                        continue;
+                    }
+                    if (sniper.Target == null || !sniper.Target.IsConnected || state.Stars < 6 ||
+                        sniper.WeaponItem == null || sniper.WeaponItem.parent == null)
+                        continue;
+
+                    Vector3 targetPoint = sniper.Target.transform.position + Vector3.up * 1.0f;
+                    Vector3 aim = targetPoint - sniper.Npc.transform.position;
+                    if (aim.sqrMagnitude > 0.01f)
+                    {
+                        sniper.Npc.transform.rotation = Quaternion.LookRotation(new Vector3(aim.x, 0f, aim.z).normalized);
+                        SetWantedSniperPosture(sniper.Npc, true);
+                    }
+
+                    float distance = GetHorizontalDistance(sniper.Npc.transform.position, sniper.Target.transform.position);
+                    if (distance > 360f || now < sniper.NextShotAt) continue;
+
+                    sniper.NextShotAt = now + 10f;
+                    FireWantedSniperShot(sniper);
+                }
+            }
+        }
+
+        private void FireWantedSniperShot(WantedSniper sniper)
+        {
+            if (sniper == null || sniper.Npc == null || sniper.Npc.IsDestroyed ||
+                sniper.Target == null || !sniper.Target.IsConnected || sniper.WeaponItem == null)
+                return;
+
+            BaseProjectile projectile = sniper.WeaponItem.GetHeldEntity() as BaseProjectile;
+            if (projectile == null || projectile.primaryMagazine == null || projectile.primaryMagazine.ammoType == null)
+            {
+                Puts("[BerriesWanted][SNIPER_SHOT_SKIPPED] Projectile weapon did not initialize.");
+                return;
+            }
+
+            ItemModProjectile projectileMod = projectile.primaryMagazine.ammoType.GetComponent<ItemModProjectile>();
+            if (projectileMod == null || projectileMod.projectileObject == null)
+            {
+                Puts("[BerriesWanted][SNIPER_SHOT_SKIPPED] Projectile ammo definition is missing its projectile prefab.");
+                return;
+            }
+
+            if (projectile.primaryMagazine.contents <= 0)
+                projectile.primaryMagazine.contents = projectile.primaryMagazine.capacity;
+
+            Vector3 source = projectile.MuzzlePoint != null
+                ? projectile.MuzzlePoint.position
+                : sniper.Npc.transform.position + Vector3.up * 1.45f;
+            Vector3 targetPoint = sniper.Target.transform.position + Vector3.up * 1.0f;
+            Vector3 direction = (targetPoint - source).normalized;
+            if (direction.sqrMagnitude < 0.001f) return;
+
+            bool intentionalMiss = UnityEngine.Random.Range(0, 100) < 25;
+            if (intentionalMiss)
+                direction = Quaternion.Euler(UnityEngine.Random.Range(-1.7f, 1.7f),
+                    UnityEngine.Random.Range(-1.7f, 1.7f), 0f) * direction;
+
+            int mask = LayerMask.GetMask("Player (Server)", "World", "Terrain", "Construction", "Deployed");
+            RaycastHit hit;
+            bool collided = Physics.SphereCast(source, 0.01f, direction, out hit, 420f, mask, QueryTriggerInteraction.Ignore);
+            BaseCombatEntity hitEntity = collided && hit.collider != null
+                ? hit.collider.GetComponentInParent<BaseCombatEntity>()
+                : null;
+            bool hitTarget = !intentionalMiss && hitEntity == sniper.Target;
+
+            projectile.primaryMagazine.contents = Mathf.Max(0, projectile.primaryMagazine.contents - 1);
+            projectile.SendNetworkUpdateImmediate();
+            sniper.Npc.ForceSignalAttack();
+
+            Effect.server.Run(projectile.attackFX.resourcePath, projectile,
+                StringPool.Get(projectile.handBone), Vector3.zero, Vector3.forward, null, false);
+
+            Vector3 velocity = direction * (projectileMod.projectileVelocity * projectile.projectileVelocityScale);
+            Effect effect = new Effect();
+            effect.Init(Effect.Type.Projectile, source, velocity.normalized);
+            effect.scale = velocity.magnitude;
+            effect.pooledString = projectileMod.projectileObject.resourcePath;
+            effect.number = UnityEngine.Random.Range(0, int.MaxValue);
+            EffectNetwork.Send(effect);
+
+            if (!collided) return;
+
+            BaseCombatEntity damageEntity = hitTarget ? sniper.Target : hitEntity;
+            float damage = hitTarget ? (sniper.WeaponName == "rifle.l96" ? 85f : 80f) : 0f;
+            if (intentionalMiss || damageEntity == null) damage = 0f;
+
+            HitInfo hitInfo = new HitInfo(sniper.Npc, damageEntity, Rust.DamageType.Bullet, damage,
+                damageEntity == null ? hit.point : damageEntity.transform.position)
+            {
+                DidHit = damage > 0f,
+                HitEntity = damageEntity,
+                PointStart = source,
+                PointEnd = hit.point,
+                HitPositionWorld = hit.point,
+                HitNormalWorld = hit.normal,
+                WeaponPrefab = projectile,
+                Weapon = projectile,
+                HitMaterial = StringPool.Get("Flesh")
+            };
+
+            if (damageEntity != null && damage > 0f)
+                damageEntity.OnAttacked(hitInfo);
+            Effect.server.ImpactEffect(hitInfo);
+
+            Puts($"[BerriesWanted][SNIPER_SHOT] weapon={sniper.WeaponName} target={sniper.Target.userID} distance={GetHorizontalDistance(source, targetPoint):0.0}m hit={hitTarget} intentionalMiss={intentionalMiss}.");
+        }
+
         private void DressSci(HumanNPC npc, int tier, bool isDriver)
         {
             // Preserve each native scientist prefab's original equipment and appearance.
