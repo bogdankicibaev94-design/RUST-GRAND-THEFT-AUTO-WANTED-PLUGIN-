@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta11")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta12")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1161,12 +1161,15 @@ namespace Oxide.Plugins
 
         private void SanitizeWantedNpcCorpse(BaseCorpse corpse, ulong wantedNpcUserId, string stage)
         {
-            if (corpse == null || corpse.IsDestroyed || corpse.containers == null)
+            // OnCorpsePopulate is typed as BaseCorpse, but NPCPlayer.CreateCorpse supplies NPCPlayerCorpse.
+            // The containers array belongs to NPCPlayerCorpse, not the BaseCorpse base type.
+            NPCPlayerCorpse npcCorpse = corpse as NPCPlayerCorpse;
+            if (npcCorpse == null || npcCorpse.IsDestroyed || npcCorpse.containers == null)
                 return;
 
             int removedWeapons = 0;
             int removedAmmo = 0;
-            foreach (ItemContainer container in corpse.containers)
+            foreach (ItemContainer container in npcCorpse.containers)
             {
                 if (container == null || container.itemList == null)
                     continue;
