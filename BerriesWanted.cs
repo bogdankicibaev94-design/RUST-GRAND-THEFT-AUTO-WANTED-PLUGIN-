@@ -1692,10 +1692,11 @@ namespace Oxide.Plugins
                     "weapon.mod.small.scope",
                     "weapon.mod.8x.scope",
                     "weapon.mod.simplesight",
-                    "weapon.mod.gascompressionoverdrive",
+                    "weapon.mod.gascompressionovedrive",
                     "weapon.mod.oilfiltersilencer",
                     "weapon.mod.sodacansilencer",
-                    "weapon.mod.targetingattachment"
+                    "weapon.mod.targetingattachment",
+                    "weapon.mod.extendedmags"
                 };
 
                 for (int i = candidates.Length - 1; i > 0; i--)
