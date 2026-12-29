@@ -1825,7 +1825,9 @@ namespace Oxide.Plugins
                         if (h != null) { h.Spawn(); h.InitializeHealth(1800f, 1800f); h.SendNetworkUpdateImmediate(); s.Squad.Add(h); }
                     }
 
-                    if (UnityEngine.Random.Range(0, 100) < 15)
+                    if (s.Snipers.Count == 0)
+                        SpawnWantedSniper(s, p);
+                    else if (s.Snipers.Count == 1 && UnityEngine.Random.Range(0, 100) < 30)
                         SpawnWantedSniper(s, p);
                 }
             }
@@ -1841,10 +1843,10 @@ namespace Oxide.Plugins
             bool found = false;
             Vector3 bestPoint = Vector3.zero;
 
-            for (int attempt = 0; attempt < 90; attempt++)
+            for (int attempt = 0; attempt < 220; attempt++)
             {
                 float angle = UnityEngine.Random.Range(0f, 360f);
-                float radius = UnityEngine.Random.Range(185f, 215f);
+                float radius = UnityEngine.Random.Range(175f, 260f);
                 Vector3 candidate = target.transform.position +
                     Quaternion.Euler(0f, angle, 0f) * Vector3.forward * radius;
 
@@ -1861,21 +1863,25 @@ namespace Oxide.Plugins
                 if (distance < 175f || distance > 225f) continue;
 
                 string colliderName = hit.collider == null ? string.Empty : hit.collider.name.ToLowerInvariant();
-                bool tree = colliderName.Contains("tree") || colliderName.Contains("jungle") ||
-                            colliderName.Contains("forest") || colliderName.Contains("pine") ||
-                            colliderName.Contains("birch");
-                bool rock = colliderName.Contains("rock") || colliderName.Contains("boulder") ||
-                            colliderName.Contains("cliff") || colliderName.Contains("stone");
+                string rootName = hit.collider == null ? string.Empty : hit.collider.transform.root.name.ToLowerInvariant();
+                string combinedName = colliderName + " " + rootName;
+                bool powerLine = combinedName.Contains("power") || combinedName.Contains("powerline") ||
+                    combinedName.Contains("power_line") || combinedName.Contains("pole") ||
+                    combinedName.Contains("tower") || combinedName.Contains("electric");
+                bool tree = combinedName.Contains("tree") || combinedName.Contains("jungle") ||
+                            combinedName.Contains("forest") || combinedName.Contains("pine") ||
+                            combinedName.Contains("birch");
+                bool rock = combinedName.Contains("rock") || combinedName.Contains("boulder") ||
+                            combinedName.Contains("cliff") || combinedName.Contains("stone");
                 float heightAboveTerrain = hit.point.y - terrainY;
                 float heightAboveTarget = hit.point.y - target.transform.position.y;
 
-                // Only use a real raised surface: a tree branch/canopy, rock top or high ledge.
-                // If no safe elevated collider exists, do not put a sniper on ordinary flat ground.
-                if (tree && heightAboveTerrain < 1.4f) continue;
-                if (!tree && !rock && heightAboveTarget < 5f) continue;
-                if (rock && heightAboveTerrain < 1.5f && heightAboveTarget < 5f) continue;
+                if (powerLine && heightAboveTerrain < 4f) continue;
+                if (!powerLine && tree && heightAboveTerrain < 1.4f) continue;
+                if (!powerLine && !tree && !rock && heightAboveTarget < 5f) continue;
+                if (!powerLine && rock && heightAboveTerrain < 1.5f && heightAboveTarget < 5f) continue;
 
-                float score = heightAboveTarget + (tree ? 30f : 0f) + (rock ? 12f : 0f);
+                float score = heightAboveTarget + (powerLine ? 1500f : 0f) + (tree ? 30f : 0f) + (rock ? 12f : 0f);
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -1937,7 +1943,7 @@ namespace Oxide.Plugins
             // Snipers are intentionally excluded from RegisterWantedNpc/TrackWantedNpcPositions:
             // they are fixed-position manual marksmen, not roaming/navmesh responders.
             timer.Once(0.6f, () => EquipWantedSniper(record, 0));
-            Puts($"[BerriesWanted][SNIPER_SPAWNED] id={(npc.net == null ? "?" : npc.net.ID.ToString())} pos={spawnPosition} distance={GetHorizontalDistance(spawnPosition, target.transform.position):0.0}m.");
+            Puts($"[BerriesWanted][SNIPER_SPAWNED_LEP_PRIORITY] id={(npc.net == null ? "?" : npc.net.ID.ToString())} pos={spawnPosition} distance={GetHorizontalDistance(spawnPosition, target.transform.position):0.0}m.");
         }
 
         private void EquipWantedSniper(WantedSniper sniper, int retry)
@@ -2645,7 +2651,7 @@ namespace Oxide.Plugins
             if (veh == null) return;
             s.Squad.Add(veh);
             var cv = new ChaseVeh { Veh = veh, Target = target, Tier = tier, State = 0, LastPosition = veh.transform.position, SpawnedAt = Time.realtimeSinceStartup, LastMovementAt = Time.realtimeSinceStartup };
-            string pref = tier == 6 ? _heavySci : (tier == 4 ? _rigSci : _roadSci);
+            string pref = tier == 6 ? _heavySci : (s.Stars >= 4 || tier == 4 ? _rigSci : _roadSci);
 
             timer.Once(1.5f, () =>
             {
