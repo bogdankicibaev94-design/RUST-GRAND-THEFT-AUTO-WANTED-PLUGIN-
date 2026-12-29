@@ -769,6 +769,41 @@ namespace Oxide.Plugins
             }
             return best;
         }
+        private bool IsWantedSpawnPointCrowded(WantedState state, Vector3 position, float minSpacing)
+        {
+            if (state == null) return false;
+            float minSqr = minSpacing * minSpacing;
+            foreach (BaseEntity entity in state.Squad)
+            {
+                if (entity == null || entity.IsDestroyed) continue;
+                Vector3 existing = entity.transform.position;
+                float dx = existing.x - position.x;
+                float dz = existing.z - position.z;
+                if ((dx * dx) + (dz * dz) < minSqr) return true;
+            }
+            return false;
+        }
+
+        private bool TryGetSpacedRoadSpawnPoint(WantedState state, BasePlayer target, float minDistance, float maxDistance,
+            out Vector3 spawnPosition, out Quaternion spawnRotation, string vehicleType, float spacing)
+        {
+            spawnPosition = Vector3.zero;
+            spawnRotation = Quaternion.identity;
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                Vector3 candidate;
+                Quaternion rotation;
+                if (!TryGetRoadSpawnPoint(target, minDistance, maxDistance, out candidate, out rotation, vehicleType))
+                    return false;
+                if (IsWantedSpawnPointCrowded(state, candidate, spacing)) continue;
+                spawnPosition = candidate;
+                spawnRotation = rotation;
+                return true;
+            }
+            Puts("[BerriesWanted v39.1][SPAWN_SPACING_SKIP] type=" + vehicleType + "; no non-crowded road position found after 12 attempts.");
+            return false;
+        }
+
         private bool TryGetRoadSpawnPoint(BasePlayer target, float minDistance, float maxDistance, out Vector3 spawnPosition, out Quaternion spawnRotation, string vehicleType)
         {
             spawnPosition = Vector3.zero;
@@ -2565,7 +2600,7 @@ namespace Oxide.Plugins
             if (tier == 5 || GetTotalWantedEntityCount() >= MaxWantedEntities) return;
             Vector3 roadSpawnPosition;
             Quaternion roadSpawnRotation;
-            if (!TryGetRoadSpawnPoint(target, 260f, 420f, out roadSpawnPosition, out roadSpawnRotation, tier == 2 ? "SIDECAR" : "MODULAR_CAR")) return;
+            if (!TryGetSpacedRoadSpawnPoint(s, target, 260f, 420f, out roadSpawnPosition, out roadSpawnRotation, tier == 2 ? "SIDECAR" : "MODULAR_CAR", 42f)) return;
             pos = roadSpawnPosition;
             BaseVehicle veh = null;
             if (tier == 2)
@@ -2686,7 +2721,7 @@ namespace Oxide.Plugins
                 s.Squad.Count >= MaxWantedEntitiesPerPlayer || GetTotalWantedEntityCount() >= MaxWantedEntities) return;
             Vector3 roadPosition;
             Quaternion roadRotation;
-            if (!TryGetRoadSpawnPoint(target, 250f, 370f, out roadPosition, out roadRotation, "FOOT_SCIENTIST"))
+            if (!TryGetSpacedRoadSpawnPoint(s, target, 250f, 370f, out roadPosition, out roadRotation, "FOOT_SCIENTIST", 24f))
             {
                 Puts("[BerriesWanted v39.1][FOOT_SPAWN_SKIPPED] No connected road point in the 250-370m ring; no scientist spawned in a field.");
                 return;
