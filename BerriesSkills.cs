@@ -224,12 +224,6 @@ private static int GetSkillMaxRank(string id)
             int[] branchCounts = { 5, 3, 4, 2, 6 };
             int[] branchColumns = { 0, 1, 0, 1, 1 };
             int[] branchPointThresholds = { 0, 4, 8, 12, 16 };
-            int[] descriptionOrderPerTab =
-            {
-                0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
-                10, 11, 12, 13, 14, 15, 16, 17, 18, 19
-            };
-
             for (int tab = 0; tab < SkillTabCount; tab++)
             {
                 List<SkillNode> nodes = tree.FindAll(x => x.Tab == tab);
@@ -572,7 +566,7 @@ private static int GetSkillMaxRank(string id)
 
             timer.Every(5f, TickPassiveSkills);
             LoadWorkshopPreviews();
-            PrintWarning("BerriesSkills 7.1.0-beta1: 7 веток верстака, 20 разных навыков в каждой; старые ID сохранены.");
+            PrintWarning("BerriesSkills 7.1.0-beta6: 7 специализаций, 5 прокручиваемых веток разной длины в каждой; старые ID и прогресс сохранены.");
         }
 
         private void SaveData()
@@ -1144,24 +1138,6 @@ private static int GetSkillMaxRank(string id)
             }, SkillUI + "_Main");
 
             CuiHelper.AddUi(player, ui);
-        }
-
-        private void AddTreeLine(CuiElementContainer ui, float x1, float y1, float x2, float y2, bool active, float fade)
-        {
-            const float thickness = 0.0045f;
-            float minX = Mathf.Min(x1, x2), maxX = Mathf.Max(x1, x2);
-            float minY = Mathf.Min(y1, y2), maxY = Mathf.Max(y1, y2);
-            if (Mathf.Abs(x2 - x1) < 0.0001f) { minX -= thickness * 0.5f; maxX += thickness * 0.5f; }
-            else { minY -= thickness * 0.5f; maxY += thickness * 0.5f; }
-            ui.Add(new CuiPanel
-            {
-                Image = { Color = active ? "0.86 0.045 0.12 0.95" : "0.22 0.23 0.27 0.95", FadeIn = fade },
-                RectTransform =
-                {
-                    AnchorMin = minX.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + minY.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
-                    AnchorMax = maxX.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + maxY.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)
-                }
-            }, SkillUI + "_Main");
         }
 
         private void LoadWorkshopPreviews()
