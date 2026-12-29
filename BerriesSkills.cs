@@ -1,5 +1,9 @@
 using System.Collections.Generic;
 using System.Reflection;
+using System.Text;
+using Newtonsoft.Json.Linq;
+using System.Text;
+using Newtonsoft.Json.Linq;
 using Oxide.Core;
 using Oxide.Game.Rust.Cui;
 using UnityEngine;
@@ -13,18 +17,26 @@ namespace Oxide.Plugins
         private const string SkillUI = "Berries_Skills_UI";
         private const int SkillTabCount = 7;
         private const int NodesPerTab = 20;
-        private const float CardWidth = 0.184f;
-        private const float CardHeight = 0.135f;
+        private const float CardWidth = 0.132f;
+        private const float CardHeight = 0.105f;
+        private const float CardGap = 0.006f;
+        private const int SkillTreeDataVersion = 2;
 
         private Dictionary<ulong, PlayerData> _data = new Dictionary<ulong, PlayerData>();
         private readonly Dictionary<ulong, int> _tab = new Dictionary<ulong, int>();
         private readonly Dictionary<ulong, float> _mountXpCooldown = new Dictionary<ulong, float>();
+        private readonly HashSet<ulong> _openUi = new HashSet<ulong>();
+        private readonly Dictionary<string, string> _workshopPreviewUrls = new Dictionary<string, string>();
+        private readonly HashSet<ulong> _openUi = new HashSet<ulong>();
+        private readonly Dictionary<string, string> _workshopPreviewUrls = new Dictionary<string, string>();
         private readonly List<SkillNode> _tree = BuildSkillTree();
 
         private class PlayerData
         {
             public int Level = 1;
             public int Points = 15;
+            public int TreeVersion = 0;
+            public int TreeVersion = 0;
             public float Xp = 0f;
             public Dictionary<string, int> Skills = new Dictionary<string, int>();
         }
@@ -36,6 +48,7 @@ namespace Oxide.Plugins
             public string Title;
             public string Desc;
             public string ItemIcon;
+            public string WorkshopId;
             public int Tab;
             public int Max;
             public int Column;
@@ -46,17 +59,11 @@ namespace Oxide.Plugins
             public SkillNode(string id, string parentId, int tab, int column, int row,
                 int max, string icon, string title, string desc)
             {
-                Id = id;
-                ParentId = parentId;
-                Tab = tab;
-                Column = column;
-                Row = row;
-                Max = max;
-                ItemIcon = icon;
-                Title = title;
-                Desc = desc;
-                X = 0.015f + column * 0.196f;
-                Y = 0.615f - row * 0.164f;
+                Id = id; ParentId = parentId; Tab = tab; Column = column; Row = row;
+                Max = max; ItemIcon = icon; Title = title; Desc = desc;
+                WorkshopId = GetWorkshopIdForIcon(icon);
+                X = 0.02f + column * 0.14f;
+                Y = 0.665f - row * 0.132f;
             }
         }
 
@@ -75,6 +82,89 @@ namespace Oxide.Plugins
                     parts[1], parts[2], parts[3]
                 ));
                 parent = parts[0];
+            }
+        }
+
+        private static readonly string[][] SkillDescriptions = new string[][]
+        {
+            new string[] { "Добыча дерева +25% за ранг.", "Добыча металлической руды +20%.", "Добыча серной руды +20%.", "При подборе ресурсов выдаётся дополнительная часть стека.", "Шанс найти бонусную древесину при рубке.", "Шанс получить металлические фрагменты с рудной жилы.", "Шанс получить фрагменты сразу при добыче руды.", "Редкий бонус HQM при добыче высококачественной руды.", "Количество HQM-руды увеличивается.", "Больше металлических фрагментов с жил.", "Дополнительная сера с серной жилы.", "Небольшой шанс бонусных взрывчатых компонентов.", "Дополнительная сера при успешной добыче.", "Шанс получить второй древесный бонус.", "Иногда древесина сопровождается углём.", "Дополнительная металлическая руда при добыче.", "Шанс найти дополнительную HQM-руду.", "Поднятый скрап увеличивается на 25%.", "При подборе иногда находится дополнительный компонент.", "Больше ткани и кожи при подборе." },
+            new string[] { "Урон по NPC +12% за ранг.", "Шанс критического попадания по NPC.", "Взрывчатка наносит NPC больше урона.", "Лечение за убийство NPC.", "Бонус урона из дробовиков.", "Дополнительный урон по учёным.", "Критические попадания становятся сильнее.", "Дополнительный урон по тяжёлым учёным.", "Дополнительный урон по Bradley.", "Бонус урона из болтовок и L96.", "Увеличивает множитель критического попадания.", "Урон гранатами по NPC увеличен.", "Урон ракетами по NPC увеличен.", "Взрывчатка сильнее действует на Bradley.", "Лечение за убийство животных.", "Лечение за убийство NPC холодным оружием.", "Дополнительное лечение за убийство элитного NPC.", "Бонус урона из ПП.", "Дополнительный урон из помповых дробовиков.", "Дополнительный урон из автоматических винтовок." },
+            new string[] { "Снижает получаемый урон от NPC.", "Шанс полностью погасить удар NPC.", "Пассивно снижает радиационное отравление.", "Постепенно восстанавливает здоровье.", "Усиливает лечение медицинскими предметами.", "Снижает урон от выстрелов NPC.", "Дополнительно уменьшает накопление радиации.", "Снижает урон ближних атак NPC.", "Дополнительно снижает весь урон от NPC.", "Ускоряет пассивное очищение радиации.", "Снижает радиационный урон ещё сильнее.", "Дополнительная пассивная регенерация.", "Постепенно восстанавливает калории.", "Постепенно восстанавливает воду.", "Больше лечения при использовании шприца.", "Больше лечения от аптечки.", "Усиливает лечение при низком здоровье.", "Дополнительно уменьшает урон от выстрелов NPC.", "После сильного попадания восстанавливает здоровье.", "Дополнительный шанс блокировать удар NPC." },
+            new string[] { "Шанс получить дополнительный скрап с бочек.", "Шанс получить дополнительный компонент с бочек.", "Шанс не потратить патрон при выстреле.", "Увеличивает опыт за действия.", "Больше скрапа с бочек и ящиков.", "Дополнительные трубы и шестерни в трофеях.", "Дополнительный шанс сохранить патрон пистолета.", "Дополнительный скрап за убийство NPC.", "Увеличивает количество бонусного скрапа.", "Компонент за убийство NPC.", "Бонусная находка содержит больше компонентов.", "Шанс сохранить патроны винтовки.", "Дополнительный шанс сохранить боеприпас.", "Больше опыта за сбор трофеев.", "Больше опыта за разбитые бочки.", "Дополнительный шанс бонусной награды с бочек.", "Дополнительная награда за убийство NPC.", "Шанс получить скрап при убийстве NPC.", "Шанс получить немного HQM с трофеев.", "Дополнительный шанс случайной редкой награды." },
+            new string[] { "Пассивное восстановление здоровья.", "Ускоряет постепенное лечение.", "Ускоряет снижение радиации.", "Усиливает лечение союзников шприцом.", "Постепенно восстанавливает калории.", "Дополнительное лечение от аптечки.", "Снижает радиационный урон.", "При низком здоровье пассивное лечение сильнее.", "Лечение за убийство NPC.", "Ускоряет восстановление воды.", "Ускоряет восстановление калорий и воды.", "Снижает урон NPC при низком здоровье.", "Пассивно очищает радиацию.", "Дополнительное лечение при критически низком здоровье.", "Поддерживает калории и воду, когда они падают.", "Дополнительное лечение при применении шприца.", "Усиливает лечение от аптечек.", "Больше лечения при лечении другого игрока.", "Повышает эффективность лечения на низком здоровье.", "Дополнительно уменьшает радиационное отравление." },
+            new string[] { "Снижает урон, получаемый транспортом с экипажем.", "Снижает урон игроку внутри транспорта.", "Опыт за посадку за руль.", "Увеличивает стойкость корпуса транспорта.", "Дополнительный опыт за управление транспортом.", "Снижает урон пассажирам транспортного средства.", "Бонусный опыт за поездки с экипажем.", "Дополнительно снижает урон транспорту.", "Сильнее защищает водителя и пассажиров от NPC.", "Снижает урон от учёных во время поездки.", "Уменьшает урон транспорту при столкновениях.", "Дополнительная защита пассажиров.", "Опыт за длительную поездку.", "Ещё сильнее уменьшает урон транспорту.", "Снижает урон игроку при движении на машине.", "Увеличивает опыт за посадку и поездку.", "Усиливает защиту экипажа от NPC.", "Дополнительно снижает урон пассажирам.", "Пассивное лечение во время поездки.", "Дополнительная защита и опыт в транспорте." },
+            new string[] { "Ускоряет изготовление любых предметов.", "Ускоряет изготовление строительных предметов.", "Ускоряет изготовление оружия и боеприпасов.", "Дополнительно уменьшает время изготовления.", "Ускоряет изготовление дверей и строительных модулей.", "Ускоряет изготовление металлических предметов.", "Больше опыта за изготовление предметов.", "Ускоряет изготовление компонентов.", "Ускоряет изготовление брони.", "Ускоряет изготовление медицинских предметов и модулей.", "Шанс получить дополнительный металл после изготовления.", "Больше опыта за изготовление изученных предметов.", "Ускоряет изготовление компонентов и контейнеров.", "Повышает опыт и немного ускоряет любой крафт.", "Ускоряет изготовление бронированных дверей и укреплений.", "Шанс получить дополнительный предмет после изготовления.", "Дополнительно уменьшает время изготовления.", "Ускоряет изготовление промышленных компонентов.", "Шанс получить бонусные компоненты после крафта.", "Сильнее ускоряет длинные предметы." }
+        };
+
+        private static int GetSkillMaxRank(string id)
+        {
+            switch (id)
+            {
+                case "wood": case "dmg": case "crit": case "def": case "thorns":
+                case "rad": case "scrap": case "comp": case "ammo": case "luck":
+                case "med_firstaid": case "veh_mechanic": case "eng_crafter":
+                    return 2;
+                default: return 1;
+            }
+        }
+
+        private static string GetWorkshopIdForIcon(string icon)
+        {
+            switch (icon)
+            {
+                case "axe.salvaged": case "hatchet": return "3455337974";
+                case "pickaxe": return "3455336904";
+                case "rifle.ak": return "2985352193";
+                case "rifle.m39": return "3570766836";
+                case "rifle.lr300": return "3074330534";
+                case "rifle.l96": return "3785391497";
+                case "rifle.semiauto": return "3777360074";
+                case "smg.mp5": return "3041048275";
+                case "metal.facemask": case "heavy.plate.helmet": return "3002647452";
+                case "roadsign.jacket": case "roadsign.kilt":
+                case "metal.plate.torso": case "heavy.plate.jacket": return "3002651544";
+                case "hoodie": return "2138199381";
+                case "pants": return "2138201022";
+                case "knife.combat": case "machete": return "3781256295";
+                default: return "";
+            }
+        }
+
+        private static void ApplyWorkbenchLayout(List<SkillNode> tree)
+        {
+            int[] rowCounts = { 1, 2, 4, 6, 7 };
+            int[][] parents =
+            {
+                new int[] { -1 },
+                new int[] { 0, 0 },
+                new int[] { 0, 0, 1, 1 },
+                new int[] { 0, 0, 1, 2, 3, 3 },
+                new int[] { 0, 0, 1, 2, 3, 4, 5 }
+            };
+            for (int tab = 0; tab < SkillTabCount; tab++)
+            {
+                List<SkillNode> nodes = tree.FindAll(x => x.Tab == tab);
+                nodes.Sort((a, b) => (a.Column * 4 + a.Row).CompareTo(b.Column * 4 + b.Row));
+                if (nodes.Count != NodesPerTab) throw new System.InvalidOperationException("Each tab must contain exactly 20 skills.");
+                int cursor = 0;
+                List<SkillNode> previous = new List<SkillNode>();
+                for (int row = 0; row < rowCounts.Length; row++)
+                {
+                    List<SkillNode> current = new List<SkillNode>();
+                    for (int column = 0; column < rowCounts[row]; column++)
+                    {
+                        SkillNode node = nodes[cursor++];
+                        node.Row = row;
+                        node.Column = column;
+                        node.Max = GetSkillMaxRank(node.Id);
+                        node.Desc = SkillDescriptions[tab][cursor - 1];
+                        node.X = (1f - rowCounts[row] * CardWidth - (rowCounts[row] - 1) * CardGap) * 0.5f + column * (CardWidth + CardGap);
+                        node.Y = 0.665f - row * 0.132f;
+                        node.ParentId = row == 0 ? "" : previous[parents[row][column]].Id;
+                        current.Add(node);
+                    }
+                    previous = current;
+                }
             }
         }
 
@@ -341,6 +431,7 @@ namespace Oxide.Plugins
                 "eng_master_3|metal.refined|ПРОМЫШЛЕННЫЙ МАСТЕР|Финальный ранг инженерной ветки."
             });
 
+            ApplyWorkbenchLayout(tree);
             return tree;
         }
 
@@ -358,7 +449,8 @@ namespace Oxide.Plugins
             }
 
             timer.Every(5f, TickPassiveSkills);
-            PrintWarning("BerriesSkills 7.0.0-beta1: 7 специализаций, 20 узлов в каждой, старые ID сохранены.");
+            LoadWorkshopPreviews();
+            PrintWarning("BerriesSkills 7.1.0-beta1: 7 веток верстака, 20 разных навыков в каждой; старые ID сохранены.");
         }
 
         private void SaveData()
@@ -369,6 +461,7 @@ namespace Oxide.Plugins
         private void Unload()
         {
             SaveData();
+            _openUi.Clear();
         }
 
         private void OnServerSave()
@@ -387,6 +480,21 @@ namespace Oxide.Plugins
             if (data.Skills == null) data.Skills = new Dictionary<string, int>();
             if (data.Level < 1) data.Level = 1;
             if (data.Points < 0) data.Points = 0;
+            if (data.TreeVersion < SkillTreeDataVersion)
+            {
+                int refunded = 0;
+                foreach (SkillNode node in _tree)
+                {
+                    int oldRank;
+                    if (!data.Skills.TryGetValue(node.Id, out oldRank)) continue;
+                    int newRank = Mathf.Clamp(oldRank, 0, node.Max);
+                    if (oldRank > newRank) refunded += oldRank - newRank;
+                    data.Skills[node.Id] = newRank;
+                }
+                data.Points += refunded;
+                data.TreeVersion = SkillTreeDataVersion;
+                if (refunded > 0) Puts("[BerriesSkills] Tree migration refunded " + refunded + " point(s) for " + id + " after rank caps changed.");
+            }
             return data;
         }
 
@@ -394,7 +502,9 @@ namespace Oxide.Plugins
         {
             PlayerData data = GetData(id);
             int level;
-            return data.Skills.TryGetValue(skillId, out level) ? Mathf.Clamp(level, 0, 3) : 0;
+            if (!data.Skills.TryGetValue(skillId, out level)) return 0;
+            SkillNode node = _tree.Find(x => x.Id == skillId);
+            return Mathf.Clamp(level, 0, node == null ? 3 : node.Max);
         }
 
         private int GetTabRank(ulong uid, int tab)
