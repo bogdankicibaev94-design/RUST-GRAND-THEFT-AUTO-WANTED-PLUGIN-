@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesSkills", "HyperX", "7.0.0-beta3")]
+    [Info("BerriesSkills", "HyperX", "7.1.0-beta1")]
     public class BerriesSkills : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -113,15 +113,22 @@ namespace Oxide.Plugins
                 case "pickaxe": return "3455336904";
                 case "rifle.ak": return "2985352193";
                 case "rifle.m39": return "3570766836";
-                case "rifle.lr300": return "3074330534";
-                case "rifle.l96": return "3785391497";
-                case "rifle.semiauto": return "3777360074";
+                case "rifle.lr300": return "3429667556";
+                case "rifle.l96": return "3407241985";
+                case "rifle.bolt": return "3700910960";
+                case "rifle.semiauto": return "3198691566";
                 case "smg.mp5": return "3041048275";
-                case "metal.facemask": case "heavy.plate.helmet": return "3002647452";
-                case "roadsign.jacket": case "roadsign.kilt":
-                case "metal.plate.torso": case "heavy.plate.jacket": return "3002651544";
-                case "hoodie": return "2138199381";
-                case "pants": return "2138201022";
+                case "smg.thompson": return "3446582367";
+                case "shotgun.pump": return "3491840466";
+                case "rocket.launcher": return "2800131400";
+                case "pistol.revolver": return "1952014275";
+                case "coffeecan.helmet": case "heavy.plate.helmet": return "3577263206";
+                case "metal.facemask": return "3736458985";
+                case "roadsign.jacket": return "3577264305";
+                case "roadsign.kilt": return "3577265259";
+                case "metal.plate.torso": case "heavy.plate.jacket": return "3581666618";
+                case "hoodie": return "3494947807";
+                case "pants": return "3494948421";
                 case "knife.combat": case "machete": return "3781256295";
                 default: return "";
             }
@@ -130,13 +137,43 @@ namespace Oxide.Plugins
         private static void ApplyWorkbenchLayout(List<SkillNode> tree)
         {
             int[] rowCounts = { 1, 2, 4, 6, 7 };
-            int[][] parents =
+            int[][][] parentsByTab =
             {
-                new int[] { -1 },
-                new int[] { 0, 0 },
-                new int[] { 0, 0, 1, 1 },
-                new int[] { 0, 0, 1, 2, 3, 3 },
-                new int[] { 0, 0, 1, 2, 3, 4, 5 }
+                new int[][]
+                {
+                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 0, 1, 1 },
+                    new int[] { 0, 0, 1, 2, 3, 3 }, new int[] { 0, 0, 1, 2, 3, 4, 5 }
+                },
+                new int[][]
+                {
+                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 1, 0, 1 },
+                    new int[] { 0, 1, 2, 3, 2, 3 }, new int[] { 0, 1, 2, 3, 4, 5, 4 }
+                },
+                new int[][]
+                {
+                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 0, 1, 1 },
+                    new int[] { 0, 1, 1, 2, 3, 3 }, new int[] { 0, 1, 2, 3, 4, 5, 5 }
+                },
+                new int[][]
+                {
+                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 1, 0, 1 },
+                    new int[] { 0, 0, 1, 2, 3, 3 }, new int[] { 0, 0, 1, 2, 3, 4, 5 }
+                },
+                new int[][]
+                {
+                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 0, 0, 1 },
+                    new int[] { 0, 1, 1, 2, 3, 3 }, new int[] { 0, 1, 2, 3, 4, 5, 5 }
+                },
+                new int[][]
+                {
+                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 1, 1, 1 },
+                    new int[] { 0, 1, 2, 2, 3, 3 }, new int[] { 0, 0, 1, 2, 3, 4, 5 }
+                },
+                new int[][]
+                {
+                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 1, 0, 1 },
+                    new int[] { 0, 1, 1, 2, 3, 3 }, new int[] { 0, 1, 2, 3, 4, 5, 5 }
+                }
             };
             int[][] descriptionOrder =
             {
@@ -167,7 +204,7 @@ namespace Oxide.Plugins
                         node.Desc = SkillDescriptions[tab][descriptionOrder[tab][cursor - 1]];
                         node.X = (1f - rowCounts[row] * CardWidth - (rowCounts[row] - 1) * CardGap) * 0.5f + column * (CardWidth + CardGap);
                         node.Y = 0.665f - row * 0.132f;
-                        node.ParentId = row == 0 ? "" : previous[parents[row][column]].Id;
+                        node.ParentId = row == 0 ? "" : previous[parentsByTab[tab][row][column]].Id;
                         current.Add(node);
                     }
                     previous = current;
@@ -931,10 +968,13 @@ namespace Oxide.Plugins
 
         private void LoadWorkshopPreviews()
         {
-            string[] ids = { "2985352193", "3002647452", "3002651544", "3455337974", "3455336904",
-                "3570766836", "3074330534", "2128372674", "2138199381", "2138201022",
-                "3781321088", "3781385374", "3827398739", "3785391497", "3781256295",
-                "3701621113", "3700315953", "3700191183", "3777360074", "3041048275" };
+            string[] ids =
+            {
+                "2985352193", "3455337974", "3455336904", "3570766836", "3429667556",
+                "3407241985", "3700910960", "3198691566", "3041048275", "3446582367",
+                "3491840466", "2800131400", "1952014275", "3577263206", "3736458985",
+                "3577264305", "3577265259", "3581666618", "3494947807", "3494948421"
+            };
             StringBuilder body = new StringBuilder();
             body.Append("itemcount=").Append(ids.Length);
             for (int i = 0; i < ids.Length; i++)
@@ -1244,9 +1284,9 @@ namespace Oxide.Plugins
                 if (victim.GetMounted() != null)
                 {
                     reduction += GetSkill(uid, "veh_armor") * 0.06f + GetSkill(uid, "veh_plating") * 0.07f
-                        + GetSkill(uid, "veh_guard") * 0.07f + GetSkill(uid, "veh_passenger") * 0.05f
+                        + GetSkill(uid, "veh_guard") * 0.07f + GetSkill(uid, "veh_passenger") * 0.05f + GetSkill(uid, "veh_crew") * 0.05f
                         + GetSkill(uid, "veh_escort") * 0.05f + GetSkill(uid, "veh_convoy") * 0.05f
-                        + GetSkill(uid, "veh_handling") * 0.04f;
+                        + GetSkill(uid, "veh_handling") * 0.04f + GetSkill(uid, "veh_master_2") * 0.04f;
                 }
                 info.damageTypes.ScaleAll(1f - Mathf.Clamp(reduction, 0f, 0.65f));
             }
@@ -1263,7 +1303,8 @@ namespace Oxide.Plugins
                     ulong uid = occupant.userID;
                     float reduction = GetSkill(uid, "veh_mechanic") * 0.06f
                         + GetSkill(uid, "veh_repair") * 0.04f + GetSkill(uid, "veh_master") * 0.05f
-                        + GetSkill(uid, "veh_control") * 0.04f + GetSkill(uid, "veh_fortress") * 0.06f;
+                        + GetSkill(uid, "veh_control") * 0.04f + GetSkill(uid, "veh_fortress") * 0.06f
+                        + GetSkill(uid, "veh_master_2") * 0.03f;
                     if (npcAttack)
                         reduction += GetSkill(uid, "veh_plating") * 0.03f
                             + GetSkill(uid, "veh_guard") * 0.04f + GetSkill(uid, "veh_escort") * 0.03f;
@@ -1273,13 +1314,17 @@ namespace Oxide.Plugins
                     info.damageTypes.ScaleAll(1f - Mathf.Clamp(bestReduction, 0f, 0.45f));
             }
 
-            if (victim != null && victim.userID.IsSteamId() && info.damageTypes.Get(DamageType.Radiation) > 0f)
+            if (victim != null && victim.userID.IsSteamId() &&
+                info.damageTypes.Get(DamageType.Radiation) > 0f && victim.metabolism != null)
             {
                 int radRank = GetSkill(victim.userID, "rad") + GetSkill(victim.userID, "rad_filter")
                     + GetSkill(victim.userID, "rad_master") + GetSkill(victim.userID, "rad_filter_2")
                     + GetSkill(victim.userID, "rad_master_2");
                 if (radRank > 0)
-                    info.damageTypes.Scale(DamageType.Radiation, Mathf.Max(0.25f, 1f - radRank * 0.06f));
+                {
+                    victim.metabolism.radiation_poison.value = Mathf.Max(
+                        0f, victim.metabolism.radiation_poison.value - radRank * 0.12f);
+                }
             }
         }
 
@@ -1353,6 +1398,10 @@ namespace Oxide.Plugins
             if (name.Contains("syringe") || name.Contains("medical") || name.Contains("bandage") ||
                 name.Contains("largemedkit") || name.Contains("antirad"))
                 reduction += GetSkill(uid, "eng_precision") * 0.06f;
+            if (name.Contains("metal.plate") || name.StartsWith("roadsign.") ||
+                name == "coffeecan.helmet" || name.StartsWith("heavy.plate.") ||
+                name == "hazmatsuit")
+                reduction += GetSkill(uid, "eng_reinforce") * 0.06f;
             if (reduction > 0f) TryReduceCraftTime(task, Mathf.Clamp(reduction, 0f, 0.55f));
             return null;
         }
