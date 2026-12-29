@@ -367,12 +367,13 @@ namespace Oxide.Plugins
             int choice = GetChaosChoice(p.userID);
             _activeSpawnTab = 5;
             RunChaosAction(p, choice, GetActCfg(5, choice));
+            SendReply(p, "Запущен сценарий: " + GetChaosActionNames()[choice] + ".");
         }
 
-        private void SpawnChaosFormation(BasePlayer p, string prefab, ActCfg ac, int forcedMode = -1, float height = 0f)
+        private void SpawnChaosFormation(BasePlayer p, string prefab, ActCfg ac, int forcedMode = -1, float height = 0f, int maxCount = 50)
         {
             if (p == null || p.IsDestroyed || string.IsNullOrEmpty(prefab) || GameManager.server == null) return;
-            int count = Mathf.Clamp(ac.Count, 1, 50);
+            int count = Mathf.Clamp(ac.Count, 1, Mathf.Clamp(maxCount, 1, 100));
             float radius = Mathf.Clamp(ac.Radius, 5f, 250f);
             int mode = forcedMode >= 0 ? forcedMode : Mathf.Clamp(ac.ModeA, 0, 5);
             int width = Mathf.Max(1, Mathf.CeilToInt(Mathf.Sqrt(count)));
@@ -431,8 +432,8 @@ namespace Oxide.Plugins
             if (btn == 0 || btn == 1 || btn == 2 || btn == 3 || btn == 4 || btn == 5 || btn == 24)
             {
                 string prefab = btn == 1 ? hv : (btn == 2 || btn == 5 ? fireRocket : (btn == 3 ? c4 : (btn == 4 ? f1 : rocket)));
-                int projectiles = btn == 24 ? Mathf.Min(60, count * 2) : count;
-                float step = btn == 24 ? Mathf.Max(0.05f, durationStep * 0.5f) : durationStep;
+                int projectiles = (btn == 24 || btn == 5) ? Mathf.Min(60, count * 2) : count;
+                float step = (btn == 24 || btn == 5) ? Mathf.Max(0.05f, durationStep * 0.5f) : durationStep;
                 SpawnRainProjectile(p, prefab, 0, projectiles, ac.Radius, ac.Speed, ac.Power, step, p.transform.position);
                 return;
             }
@@ -456,7 +457,17 @@ namespace Oxide.Plugins
                 int blasts = Mathf.Clamp(btn == 10 ? count : (btn == 26 ? Mathf.Min(count, 20) : count), 1, 30);
                 for (int i = 0; i < blasts; i++)
                 {
-                    Vector3 pos = p.transform.position + new Vector3(Random.Range(-ac.Radius, ac.Radius), 1f, Random.Range(-ac.Radius, ac.Radius));
+                    Vector3 offset;
+                    if (btn == 9)
+                    {
+                        float angle = (i * 360f / Mathf.Max(1, blasts)) * Mathf.Deg2Rad;
+                        offset = new Vector3(Mathf.Cos(angle) * ac.Radius, 1f, Mathf.Sin(angle) * ac.Radius);
+                    }
+                    else
+                    {
+                        offset = new Vector3(Random.Range(-ac.Radius, ac.Radius), 1f, Random.Range(-ac.Radius, ac.Radius));
+                    }
+                    Vector3 pos = p.transform.position + offset;
                     Effect.server.Run("assets/prefabs/ammo/rocket/rocket_explosion.prefab", pos);
                 }
                 return;
@@ -506,12 +517,12 @@ namespace Oxide.Plugins
             }
             if (btn == 22)
             {
-                SpawnChaosFormation(p, "assets/prefabs/npc/patrol helicopter/patrolhelicopter.prefab", ac, -1, 45f);
+                SpawnChaosFormation(p, "assets/prefabs/npc/patrol helicopter/patrolhelicopter.prefab", ac, -1, 45f, 3);
                 return;
             }
             if (btn == 23)
             {
-                SpawnChaosFormation(p, "assets/prefabs/npc/m2bradley/bradleyapc.prefab", ac, -1, 0.5f);
+                SpawnChaosFormation(p, "assets/prefabs/npc/m2bradley/bradleyapc.prefab", ac, -1, 0.5f, 2);
                 return;
             }
         }
@@ -533,7 +544,7 @@ namespace Oxide.Plugins
 
                 try
                 {
-                    if (source.inventory == null || source.inventory.itemList.Count == 0)
+                    if (source.inventory == null)
                         source.SpawnLoot();
                 }
                 catch (System.Exception ex)
@@ -566,7 +577,7 @@ namespace Oxide.Plugins
             }
 
             Vector3 position = p.transform.position + p.eyes.HeadForward() * 3f;
-            position.y = TerrainMeta.HeightMap.GetHeight(position) + 0.25f;
+            position.y = Mathf.Max(position.y - 0.8f, TerrainMeta.HeightMap.GetHeight(position) + 0.25f);
             var output = GameManager.server.CreateEntity("assets/bundled/prefabs/radtown/crate_elite.prefab", position, p.eyes.rotation) as StorageContainer;
             if (output == null)
             {
@@ -763,8 +774,7 @@ namespace Oxide.Plugins
             }
         }
 
-        // При выгрузке удаляем только сущности, созданные этой панелью.
-        // Это не затрагивает посторонние ящики, обломки и эффекты на сервере.
+        // Вызывается только явной кнопкой очистки; сторонние объекты не затрагивает.
         private void ClearTrackedEntities()
         {
             for (int i = _spawned.Count - 1; i >= 0; i--)
@@ -941,15 +951,15 @@ namespace Oxide.Plugins
                     int col = i % 3;
                     int row = i / 3;
                     float x0 = 0.245f + col * 0.247f;
-                    float yTop = 0.795f - row * 0.082f;
-                    float yBottom = yTop - 0.073f;
+                    float yTop = 0.795f - row * 0.078f;
+                    float yBottom = yTop - 0.068f;
                     bool chosen = selectedChaos == i;
                     string cardId = OpUI + "_ChaosCard_" + i;
                     ui.Add(new CuiPanel { Image = { Color = chosen ? "0.20 0.055 0.075 1" : "0.075 0.078 0.088 1" }, RectTransform = { AnchorMin = $"{x0:F3} {yBottom:F3}", AnchorMax = $"{x0 + cellW:F3} {yTop:F3}" } }, OpUI, cardId);
                     ui.Add(new CuiButton { Button = { Command = $"berries.chaospick {i}", Color = "0.12 0.12 0.14 1" }, RectTransform = { AnchorMin = "0.015 0.08", AnchorMax = "0.79 0.92" }, Text = { Text = chaosNames[i], FontSize = 9, Align = TextAnchor.MiddleLeft, Color = chosen ? "1 1 1 1" : "0.88 0.89 0.91 1" } }, cardId);
                     ui.Add(new CuiButton { Button = { Command = $"berries.chaosgear {i}", Color = "0.58 0.035 0.075 1" }, RectTransform = { AnchorMin = "0.81 0.08", AnchorMax = "0.985 0.92" }, Text = { Text = "⚙", FontSize = 13, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" } }, cardId);
                 }
-                ui.Add(new CuiButton { Button = { Command = "berries.opgearclose", Color = "0.18 0.18 0.20 1" }, RectTransform = { AnchorMin = "0.76 0.055", AnchorMax = "0.97 0.12" }, Text = { Text = "НАЗАД", FontSize = 12, Align = TextAnchor.MiddleCenter } }, OpUI);
+                ui.Add(new CuiButton { Button = { Command = "berries.opgearclose", Color = "0.18 0.18 0.20 1" }, RectTransform = { AnchorMin = "0.76 0.035", AnchorMax = "0.97 0.085" }, Text = { Text = "НАЗАД", FontSize = 12, Align = TextAnchor.MiddleCenter } }, OpUI);
                 CuiHelper.AddUi(p, ui);
                 return;
             }
