@@ -6,16 +6,18 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesLoadouts", "HyperX", "1.0.3")]
+    [Info("BerriesLoadouts", "HyperX", "1.1.0")]
     [Description("Berries outfit and armor preset manager")]
     public class BerriesLoadouts : RustPlugin
     {
         private const string DataFileName = "BerriesLoadouts";
         private const string UiName = "BerriesLoadouts.UI";
-        private const int SlotCount = 3;
+        private const int SlotCount = 8;
 
         private StoredData _data;
         private readonly HashSet<ulong> _open = new HashSet<ulong>();
+        private readonly Dictionary<ulong, string> _pendingNames = new Dictionary<ulong, string>();
+        private readonly Dictionary<ulong, int> _confirmOverwrite = new Dictionary<ulong, int>();
 
         private class StoredData
         {
@@ -61,7 +63,7 @@ namespace Oxide.Plugins
 
         private void OnServerInitialized()
         {
-            Puts("BerriesLoadouts 1.0.3 loaded. Clothing and non-weapon inventory items are supported.");
+            Puts("BerriesLoadouts 1.1.0 loaded. Eight scrollable named slots with overwrite confirmation and direct inventory replacement.");
         }
 
         private void Unload()
@@ -168,9 +170,86 @@ namespace Oxide.Plugins
             AddButton(container, UiName, "berriesloadouts.close", "×", "0.91 0.915", "0.99 0.995", "0.55 0.12 0.12 1", 22);
 
             AddText(container, UiName, "СОХРАНЕНИЕ КОМПЛЕКТОВ", 15, "0.05 0.82", "0.95 0.90", TextAnchor.MiddleCenter, "0.92 0.96 0.92 1");
-            AddText(container, UiName, "Сохраняются броня, одежда и все предметы из хотбара и инвентаря.", 10,
-                "0.07 0.75", "0.93 0.82", TextAnchor.MiddleCenter, "0.68 0.76 0.69 1");
+            AddText(container, UiName, "Название нового комплекта:", 9, "0.05 0.765", "0.38 0.82", TextAnchor.MiddleLeft, "0.68 0.76 0.69 1");
 
+            string pendingName;
+            if (!_pendingNames.TryGetValue(player.userID, out pendingName)) pendingName = string.Empty;
+            container.Add(new CuiElement
+            {
+                Name = UiName + ".NameInput",
+                Parent = UiName,
+                Components =
+                {
+                    new CuiImageComponent { Color = "0.08 0.12 0.10 1" },
+                    new CuiInputFieldComponent
+                    {
+                        Text = pendingName,
+                        FontSize = 11,
+                        Align = TextAnchor.MiddleLeft,
+                        Color = "1 1 1 1",
+                        CharsLimit = 32,
+                        IsPassword = false,
+                        Command = "berriesloadouts.name"
+                    },
+                    new CuiRectTransformComponent
+                    {
+                        AnchorMin = "0.39 0.765",
+                        AnchorMax = "0.95 0.82"
+                    }
+                }
+            });
+
+            int confirmSlot;
+            bool hasConfirm = _confirmOverwrite.TryGetValue(player.userID, out confirmSlot);
+            if (hasConfirm)
+            {
+                AddText(container, UiName, "ВНИМАНИЕ: слот " + confirmSlot + " занят. Подтверждение удалит старый комплект и заменит его новым.",
+                    9, "0.05 0.715", "0.95 0.76", TextAnchor.MiddleCenter, "1 0.32 0.30 1");
+                AddButton(container, UiName, "berriesloadouts.savecancel", "ОТМЕНА ПЕРЕЗАПИСИ",
+                    "0.72 0.665", "0.95 0.71", "0.42 0.12 0.12 1", 9);
+            }
+            else
+            {
+                AddText(container, UiName, "Сохраняются броня, одежда, хотбар и инвентарь. Ниже — 8 прокручиваемых слотов.",
+                    9, "0.05 0.715", "0.95 0.76", TextAnchor.MiddleCenter, "0.68 0.76 0.69 1");
+            }
+
+            container.Add(new CuiElement
+            {
+                Name = UiName + ".Scroll",
+                Parent = UiName,
+                Components =
+                {
+                    new CuiImageComponent { Color = "0.025 0.04 0.03 0.35" },
+                    new CuiScrollViewComponent
+                    {
+                        ContentTransform = new CuiRectTransform
+                        {
+                            AnchorMin = "0 0.98",
+                            AnchorMax = "1 0.98",
+                            OffsetMin = "0 -1040",
+                            OffsetMax = "0 0",
+                            Pivot = "0.5 1"
+                        },
+                        Vertical = true,
+                        Horizontal = false,
+                        MovementType = ScrollRect.MovementType.Clamped,
+                        Elasticity = 0.18f,
+                        Inertia = true,
+                        DecelerationRate = 0.3f,
+                        ScrollSensitivity = 24f,
+                        VerticalScrollbar = new CuiScrollbar { AutoHide = false, Size = 18 }
+                    },
+                    new CuiRectTransformComponent
+                    {
+                        AnchorMin = "0.04 0.09",
+                        AnchorMax = "0.96 0.70",
+                        Pivot = "0.5 1"
+                    }
+                }
+            });
+
+            string scrollContent = UiName + ".Scroll___Content";
             var playerData = GetPlayerData(player.userID, false);
             for (int slot = 1; slot <= SlotCount; slot++)
             {
@@ -178,43 +257,54 @@ namespace Oxide.Plugins
                 if (playerData != null)
                     playerData.Slots.TryGetValue(slot, out outfit);
 
-                float top = 0.68f - (slot - 1) * 0.205f;
-                float bottom = top - 0.17f;
-                string min = "0.06 " + bottom.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
-                string max = "0.94 " + top.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+                int rowTop = -12 - (slot - 1) * 126;
+                int rowBottom = rowTop - 112;
+                string rowName = UiName + ".Slot." + slot;
 
                 container.Add(new CuiPanel
                 {
-                    Image = { Color = "0.085 0.12 0.095 0.98" },
-                    RectTransform = { AnchorMin = min, AnchorMax = max }
-                }, UiName);
+                    Image = { Color = slot % 2 == 0 ? "0.075 0.105 0.085 0.98" : "0.09 0.13 0.105 0.98" },
+                    RectTransform =
+                    {
+                        AnchorMin = "0 1",
+                        AnchorMax = "1 1",
+                        OffsetMin = "0 " + rowBottom,
+                        OffsetMax = "0 " + rowTop
+                    }
+                }, scrollContent, rowName);
 
                 string slotTitle = outfit == null
                     ? "СЛОТ " + slot + "  —  ПУСТО"
                     : "СЛОТ " + slot + "  —  " + (string.IsNullOrEmpty(outfit.Name) ? "КОМПЛЕКТ" : outfit.Name.ToUpperInvariant());
 
-                AddText(container, UiName, slotTitle, 13, "0.09 " + (bottom + 0.105f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
-                    "0.56 " + (top - 0.015f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
-                    TextAnchor.MiddleLeft, "0.88 0.96 0.88 1");
+                AddText(container, rowName, slotTitle, 12, "0.025 0.54", "0.55 0.96",
+                    TextAnchor.MiddleLeft, "0.90 0.97 0.90 1");
 
                 string detail = outfit == null
-                    ? "Здесь пока нет сохранённой экипировки."
-                    : outfit.Items.Count + " предмет(ов) • " + outfit.SavedAt;
+                    ? "Пустой слот — можно сохранить текущий инвентарь."
+                    : (outfit.Items == null ? 0 : outfit.Items.Count) + " предмет(ов) • " + outfit.SavedAt;
 
-                AddText(container, UiName, detail, 9,
-                    "0.09 " + bottom.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
-                    "0.57 " + (bottom + 0.095f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
+                AddText(container, rowName, detail, 9, "0.025 0.08", "0.57 0.50",
                     TextAnchor.MiddleLeft, "0.62 0.72 0.64 1");
 
-                AddButton(container, UiName, "berriesloadouts.save " + slot, "СОХРАНИТЬ", "0.61 " + (bottom + 0.085f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
-                    "0.78 " + (top - 0.02f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture), "0.16 0.43 0.23 1", 10);
+                bool awaitingThisSlot = hasConfirm && confirmSlot == slot;
+                if (awaitingThisSlot)
+                {
+                    AddButton(container, rowName, "berriesloadouts.saveconfirm " + slot, "ПОДТВЕРДИТЬ ЗАМЕНУ",
+                        "0.60 0.53", "0.96 0.92", "0.58 0.15 0.13 1", 9);
+                }
+                else
+                {
+                    AddButton(container, rowName, "berriesloadouts.save " + slot, "СОХРАНИТЬ",
+                        "0.60 0.53", "0.77 0.92", "0.16 0.43 0.23 1", 9);
+                }
 
-                AddButton(container, UiName, "berriesloadouts.load " + slot, "НАДЕТЬ", "0.80 " + (bottom + 0.085f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
-                    "0.93 " + (top - 0.02f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture), outfit == null ? "0.20 0.22 0.20 1" : "0.27 0.36 0.28 1", 10);
+                AddButton(container, rowName, "berriesloadouts.load " + slot, "НАДЕТЬ",
+                    "0.79 0.53", "0.96 0.92", outfit == null ? "0.20 0.22 0.20 1" : "0.27 0.36 0.28 1", 9);
             }
 
-            AddText(container, UiName, "Открыть / закрыть: СКМ    •    Команда: /loadouts", 9,
-                "0.05 0.015", "0.95 0.065", TextAnchor.MiddleCenter, "0.48 0.60 0.50 1");
+            AddText(container, UiName, "Прокручивай список вниз • Открыть / закрыть: СКМ • /loadouts", 9,
+                "0.05 0.015", "0.95 0.06", TextAnchor.MiddleCenter, "0.48 0.60 0.50 1");
 
             CuiHelper.AddUi(player, container);
             _open.Add(player.userID);
@@ -258,21 +348,75 @@ namespace Oxide.Plugins
                 DestroyUi(player);
         }
 
+        [ConsoleCommand("berriesloadouts.name")]
+        private void CmdName(ConsoleSystem.Arg arg)
+        {
+            BasePlayer player = arg.Player();
+            if (player == null || !player.IsConnected) return;
+
+            string name = arg.Args == null || arg.Args.Length == 0 ? string.Empty : string.Join(" ", arg.Args);
+            name = name.Replace("\n", " ").Replace("\r", " ").Trim();
+            if (name.Length > 32) name = name.Substring(0, 32);
+            _pendingNames[player.userID] = name;
+            SendReply(player, string.IsNullOrEmpty(name) ? "Название очищено. Будет использовано имя по умолчанию." : "Название комплекта: " + name);
+        }
+
         [ConsoleCommand("berriesloadouts.save")]
         private void CmdSave(ConsoleSystem.Arg arg)
         {
-            var player = arg.Player();
-            if (player == null || !player.IsConnected)
-                return;
+            BasePlayer player = arg.Player();
+            if (player == null || !player.IsConnected) return;
 
             int slot;
             if (arg.Args == null || arg.Args.Length < 1 || !int.TryParse(arg.Args[0], out slot) || slot < 1 || slot > SlotCount)
             {
-                SendReply(player, "Использование: berriesloadouts.save 1-3");
+                SendReply(player, "Использование: berriesloadouts.save 1-8");
+                return;
+            }
+
+            PlayerData playerData = GetPlayerData(player.userID, false);
+            OutfitData existing;
+            if (playerData != null && playerData.Slots.TryGetValue(slot, out existing) && existing != null)
+            {
+                _confirmOverwrite[player.userID] = slot;
+                SendReply(player, "Слот " + slot + " уже занят. Подтверди перезапись — старый комплект будет заменён.");
+                ShowUi(player);
                 return;
             }
 
             SaveOutfit(player, slot);
+            ShowUi(player);
+        }
+
+        [ConsoleCommand("berriesloadouts.saveconfirm")]
+        private void CmdSaveConfirm(ConsoleSystem.Arg arg)
+        {
+            BasePlayer player = arg.Player();
+            if (player == null || !player.IsConnected) return;
+
+            int slot;
+            int pendingSlot;
+            if (arg.Args == null || arg.Args.Length < 1 ||
+                !int.TryParse(arg.Args[0], out slot) ||
+                !_confirmOverwrite.TryGetValue(player.userID, out pendingSlot) ||
+                pendingSlot != slot || slot < 1 || slot > SlotCount)
+            {
+                SendReply(player, "Подтверждение перезаписи не найдено. Повтори сохранение.");
+                ShowUi(player);
+                return;
+            }
+
+            _confirmOverwrite.Remove(player.userID);
+            SaveOutfit(player, slot);
+            ShowUi(player);
+        }
+
+        [ConsoleCommand("berriesloadouts.savecancel")]
+        private void CmdSaveCancel(ConsoleSystem.Arg arg)
+        {
+            BasePlayer player = arg.Player();
+            if (player == null || !player.IsConnected) return;
+            _confirmOverwrite.Remove(player.userID);
             ShowUi(player);
         }
 
@@ -322,9 +466,13 @@ namespace Oxide.Plugins
 
         private void SaveOutfit(BasePlayer player, int slot)
         {
+            string customName;
+            if (!_pendingNames.TryGetValue(player.userID, out customName) || string.IsNullOrWhiteSpace(customName))
+                customName = "Комплект " + slot;
+
             var outfit = new OutfitData
             {
-                Name = "Комплект " + slot,
+                Name = customName.Trim(),
                 SavedAt = DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")
             };
 
@@ -341,12 +489,14 @@ namespace Oxide.Plugins
             var playerData = GetPlayerData(player.userID, true);
             playerData.Slots[slot] = outfit;
             SaveData();
-            SendReply(player, "Комплект " + slot + " сохранён. Предметов: " + outfit.Items.Count + ".");
+            _pendingNames.Remove(player.userID);
+            _confirmOverwrite.Remove(player.userID);
+            SendReply(player, "Комплект «" + outfit.Name + "» сохранён в слоте " + slot + ". Предметов: " + outfit.Items.Count + ".");
         }
 
         private void LoadOutfit(BasePlayer player, int slot)
         {
-            var playerData = GetPlayerData(player.userID, false);
+            PlayerData playerData = GetPlayerData(player.userID, false);
             OutfitData outfit;
             if (playerData == null || !playerData.Slots.TryGetValue(slot, out outfit) || outfit == null || outfit.Items == null)
             {
@@ -354,88 +504,82 @@ namespace Oxide.Plugins
                 return;
             }
 
-            var wear = player.inventory.containerWear;
-            var main = player.inventory.containerMain;
-            var belt = player.inventory.containerBelt;
+            ItemContainer wear = player.inventory.containerWear;
+            ItemContainer main = player.inventory.containerMain;
+            ItemContainer belt = player.inventory.containerBelt;
             if (wear == null || main == null || belt == null)
             {
                 SendReply(player, "Инвентарь недоступен.");
                 return;
             }
 
-            var targets = new ItemContainer[] { wear, main, belt };
-            var stagedOld = new List<StagedItem>();
+            ItemContainer[] targets = new ItemContainer[] { wear, main, belt };
             var created = new List<Item>();
-            var reservedMain = new HashSet<int>();
-            foreach (var entry in outfit.Items)
-                if (entry != null && entry.Container == 1)
-                    reservedMain.Add(entry.Position);
-
-            // Stage current supported items in free main-inventory cells, never touching excluded items.
             var oldAllowed = new List<Item>();
-            foreach (var container in targets)
-                foreach (var item in new List<Item>(container.itemList))
-                    if (IsAllowedLoadoutItem(item))
-                        oldAllowed.Add(item);
 
-            var stagingPositions = new List<int>();
-            for (int i = 0; i < main.capacity; i++)
+            // First reconstruct every saved item while the current inventory is still intact.
+            foreach (LoadoutItemData entry in outfit.Items)
             {
-                if (reservedMain.Contains(i))
-                    continue;
-                if (main.GetSlot(i) == null)
-                    stagingPositions.Add(i);
-            }
-
-            if (stagingPositions.Count < oldAllowed.Count)
-            {
-                SendReply(player, "Недостаточно свободных ячеек для безопасной замены. Освободи место в основном инвентаре и повтори.");
-                return;
-            }
-
-            for (int i = 0; i < oldAllowed.Count; i++)
-            {
-                Item oldItem = oldAllowed[i];
-                ItemContainer originalContainer = oldItem.parent;
-                int originalPosition = oldItem.position;
-                if (!oldItem.MoveToContainer(main, stagingPositions[i], false))
+                if (entry == null || string.IsNullOrEmpty(entry.ShortName) || entry.Amount < 1 ||
+                    entry.Container < 0 || entry.Container > 2)
                 {
-                    RollbackStagedItems(stagedOld);
-                    SendReply(player, "Не удалось подготовить инвентарь. Ничего не заменено.");
-                    return;
-                }
-                stagedOld.Add(new StagedItem { Item = oldItem, OriginalContainer = originalContainer, OriginalPosition = originalPosition });
-            }
-
-            foreach (var entry in outfit.Items)
-            {
-                if (entry == null || string.IsNullOrEmpty(entry.ShortName) || entry.Amount < 1 || entry.Container < 0 || entry.Container > 2)
-                {
-                    RollbackLoadoutInventory(created, stagedOld, targets);
-                    SendReply(player, "Сохранение повреждено. Исходные предметы возвращены.");
+                    foreach (Item createdItem in created)
+                        if (createdItem != null) createdItem.Remove();
+                    SendReply(player, "Сохранение повреждено. Текущий инвентарь не изменён.");
                     return;
                 }
 
-                ItemContainer target = targets[entry.Container];
-                Item item = UnpackItem(entry); if (item == null) { RollbackLoadoutInventory(created, stagedOld, targets); SendReply(player, "Ошибка предмета: " + entry.ShortName); return; }
-
-                bool moved = item.MoveToContainer(target, entry.Position, false);
-                if (!moved)
+                Item item = UnpackItem(entry);
+                if (item == null)
                 {
-                    item.Remove();
-                    RollbackLoadoutInventory(created, stagedOld, targets);
-                    SendReply(player, "Не удалось разместить предмет " + entry.ShortName + ". Исходный инвентарь возвращён.");
+                    foreach (Item createdItem in created)
+                        if (createdItem != null) createdItem.Remove();
+                    SendReply(player, "Не удалось создать предмет " + entry.ShortName + ". Текущий инвентарь не изменён.");
                     return;
                 }
                 created.Add(item);
             }
 
-            foreach (var staged in stagedOld)
-                if (staged.Item != null)
-                    staged.Item.Remove();
+            // The player explicitly asked for replacement: no temporary free-slot requirement.
+            foreach (ItemContainer container in targets)
+            {
+                if (container == null || container.itemList == null) continue;
+                foreach (Item item in new List<Item>(container.itemList))
+                    if (IsAllowedLoadoutItem(item))
+                        oldAllowed.Add(item);
+            }
+
+            foreach (Item oldItem in oldAllowed)
+                if (oldItem != null)
+                    oldItem.Remove();
+
+            int placed = 0;
+            int droppedOrOverflowed = 0;
+            for (int i = 0; i < outfit.Items.Count; i++)
+            {
+                LoadoutItemData entry = outfit.Items[i];
+                Item item = created[i];
+                if (item == null) continue;
+
+                ItemContainer target = targets[entry.Container];
+                bool moved = target != null && item.MoveToContainer(target, entry.Position, false);
+                if (!moved && main != null)
+                    moved = item.MoveToContainer(main);
+
+                if (moved)
+                {
+                    placed++;
+                    continue;
+                }
+
+                // GiveItem uses Rust's normal overflow/drop handling instead of refusing the set.
+                player.GiveItem(item);
+                droppedOrOverflowed++;
+            }
 
             player.SendNetworkUpdateImmediate();
-            SendReply(player, "Комплект " + slot + " успешно восстановлен. Предметов: " + created.Count + ".");
+            SendReply(player, "Комплект «" + outfit.Name + "» восстановлен. Размещено: " + placed +
+                ". Передано через переполнение инвентаря: " + droppedOrOverflowed + ".");
         }
 
         private void RollbackLoadoutInventory(List<Item> created, List<StagedItem> stagedOld, ItemContainer[] containers)
