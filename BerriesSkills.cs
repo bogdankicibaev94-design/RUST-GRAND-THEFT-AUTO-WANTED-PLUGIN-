@@ -973,7 +973,9 @@ namespace Oxide.Plugins
             }
 
             BaseVehicle vehicle = entity as BaseVehicle;
-            if (vehicle != null && vehicle.allMountPoints != null)
+            // BaseVehicle.allMountPoints is a value-type enumerable in this Rust API;
+            // it cannot be compared with null. Enumerate only after checking the vehicle itself.
+            if (vehicle != null)
             {
                 foreach (var point in vehicle.allMountPoints)
                 {
