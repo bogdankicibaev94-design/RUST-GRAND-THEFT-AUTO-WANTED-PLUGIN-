@@ -1182,70 +1182,104 @@ namespace Oxide.Plugins
         private void OnEntityTakeDamage(BaseCombatEntity entity, HitInfo info)
         {
             if (entity == null || info == null) return;
-
             BasePlayer attacker = info.InitiatorPlayer;
             BasePlayer victim = entity as BasePlayer;
+            BaseCombatEntity source = info.Initiator as BaseCombatEntity;
+            bool npcAttack = source != null && IsNpcOrAnimal(source);
+            bool bradleyTarget = entity is BradleyAPC;
+            bool scientistTarget = entity is NPCPlayer && !string.IsNullOrEmpty(entity.ShortPrefabName) && entity.ShortPrefabName.Contains("scientist");
+            bool heavyScientistTarget = scientistTarget && entity.ShortPrefabName.Contains("heavy");
+            bool combatTarget = IsNpcOrAnimal(entity) || bradleyTarget;
 
-            if (attacker != null && attacker.userID.IsSteamId() && IsNpcOrAnimal(entity))
+            if (attacker != null && attacker.userID.IsSteamId() && combatTarget)
             {
-                int damageRank = GetSkill(attacker.userID, "dmg");
-                int combatRank = GetTabRank(attacker.userID, 1);
-                float multiplier = 1f + damageRank * 0.12f + combatRank * 0.003f;
-
+                ulong uid = attacker.userID;
                 Item held = attacker.GetActiveItem();
                 string weapon = held == null || held.info == null ? "" : held.info.shortname;
-                int explosiveRank = GetSkill(attacker.userID, "boom");
-                int assaultRank = GetSkill(attacker.userID, "bleed");
+                float multiplier = 1f + GetSkill(uid, "dmg") * 0.12f;
+                if (scientistTarget) multiplier += GetSkill(uid, "dmg_hunter") * 0.08f;
+                if (heavyScientistTarget) multiplier += GetSkill(uid, "dmg_veteran") * 0.10f;
+                if (bradleyTarget) multiplier += GetSkill(uid, "dmg_elite") * 0.10f;
 
-                if (explosiveRank > 0 &&
-                    (weapon.Contains("explosive") || weapon.Contains("rocket") || weapon.Contains("grenade")))
-                    multiplier += explosiveRank * 0.15f;
+                bool explosive = weapon.Contains("explosive") || weapon.Contains("rocket") || weapon.Contains("grenade");
+                if (explosive) multiplier += GetSkill(uid, "boom") * 0.12f;
+                if (weapon.Contains("grenade")) multiplier += GetSkill(uid, "boom_demolition") * 0.12f;
+                if (weapon.Contains("rocket")) multiplier += GetSkill(uid, "boom_chain") * 0.12f;
+                if (bradleyTarget && explosive) multiplier += GetSkill(uid, "boom_master") * 0.15f;
 
-                if (assaultRank > 0 && (weapon.StartsWith("shotgun.") || weapon.StartsWith("smg.")))
-                    multiplier += assaultRank * 0.20f;
+                if (weapon.StartsWith("shotgun."))
+                    multiplier += GetSkill(uid, "bleed") * 0.10f + GetSkill(uid, "bleed_storm") * 0.12f;
+                if (weapon.StartsWith("smg.")) multiplier += GetSkill(uid, "bleed_assault") * 0.12f;
+                if (weapon.StartsWith("rifle.ak") || weapon.StartsWith("rifle.lr300") || weapon.StartsWith("rifle.m39"))
+                    multiplier += GetSkill(uid, "bleed_master") * 0.10f;
+                if (weapon.StartsWith("rifle.bolt") || weapon.StartsWith("rifle.l96") || weapon.StartsWith("bow.") || weapon.StartsWith("crossbow"))
+                    multiplier += GetSkill(uid, "crit_eye") * 0.12f;
 
                 info.damageTypes.ScaleAll(multiplier);
-
-                int criticalRank = GetSkill(attacker.userID, "crit");
-                if (criticalRank > 0 && UnityEngine.Random.Range(0, 100) < criticalRank * 12)
-                    info.damageTypes.ScaleAll(1.5f);
+                int criticalChance = GetSkill(uid, "crit") * 12 + GetSkill(uid, "crit_focus") * 6;
+                if (criticalChance > 0 && UnityEngine.Random.Range(0, 100) < criticalChance)
+                    info.damageTypes.ScaleAll(1.45f + GetSkill(uid, "crit_deadshot") * 0.20f);
             }
 
-            if (victim != null && victim.userID.IsSteamId() && attacker != null && !attacker.userID.IsSteamId())
+            if (victim != null && victim.userID.IsSteamId() && npcAttack)
             {
-                int defenseRank = GetSkill(victim.userID, "def");
-                int defenseTreeRank = GetTabRank(victim.userID, 2);
-                float reduction = defenseRank * 0.10f + defenseTreeRank * 0.002f;
+                ulong uid = victim.userID;
+                float reduction = GetSkill(uid, "def") * 0.10f
+                    + GetSkill(uid, "def_fortress") * 0.07f
+                    + GetSkill(uid, "def_guard") * 0.06f;
+                if (info.damageTypes.Get(DamageType.Bullet) > 0f)
+                    reduction += GetSkill(uid, "def_shell") * 0.08f + GetSkill(uid, "thorns_counter") * 0.05f;
+                if (victim.health < 40f)
+                    reduction += GetSkill(uid, "health_resilience") * 0.08f
+                        + GetSkill(uid, "meds_master") * 0.05f + GetSkill(uid, "health_master") * 0.05f;
 
-                int thornsRank = GetSkill(victim.userID, "thorns");
-                if (thornsRank > 0 && UnityEngine.Random.Range(0, 100) < thornsRank * 5)
+                int blockChance = GetSkill(uid, "thorns") * 5 + GetSkill(uid, "thorns_master") * 5;
+                if (blockChance > 0 && UnityEngine.Random.Range(0, 100) < blockChance)
                 {
                     info.damageTypes.ScaleAll(0f);
                     return;
                 }
-
+                if (GetSkill(uid, "thorns_retaliate") > 0)
+                    victim.Heal(GetSkill(uid, "thorns_retaliate") * 1.5f);
                 if (victim.GetMounted() != null)
-                    reduction += GetTabRank(victim.userID, 5) * 0.003f;
-
-                info.damageTypes.ScaleAll(Mathf.Max(0.20f, 1f - Mathf.Min(0.75f, reduction)));
+                {
+                    reduction += GetSkill(uid, "veh_armor") * 0.06f + GetSkill(uid, "veh_plating") * 0.07f
+                        + GetSkill(uid, "veh_guard") * 0.07f + GetSkill(uid, "veh_passenger") * 0.05f
+                        + GetSkill(uid, "veh_escort") * 0.05f + GetSkill(uid, "veh_convoy") * 0.05f
+                        + GetSkill(uid, "veh_handling") * 0.04f;
+                }
+                info.damageTypes.ScaleAll(1f - Mathf.Clamp(reduction, 0f, 0.65f));
             }
 
             BaseVehicle vehicle = entity as BaseVehicle;
-            // BaseVehicle.allMountPoints is a value-type enumerable in this Rust API;
-            // it cannot be compared with null. Enumerate only after checking the vehicle itself.
             if (vehicle != null)
             {
+                float bestReduction = 0f;
                 foreach (var point in vehicle.allMountPoints)
                 {
                     if (point == null || point.mountable == null) continue;
                     BasePlayer occupant = point.mountable.GetMounted() as BasePlayer;
                     if (occupant == null || !occupant.userID.IsSteamId()) continue;
-
-                    int vehicleRank = GetTabRank(occupant.userID, 5);
-                    if (vehicleRank > 0)
-                        info.damageTypes.ScaleAll(1f - Mathf.Min(0.30f, vehicleRank * 0.005f));
-                    break;
+                    ulong uid = occupant.userID;
+                    float reduction = GetSkill(uid, "veh_mechanic") * 0.06f
+                        + GetSkill(uid, "veh_repair") * 0.04f + GetSkill(uid, "veh_master") * 0.05f
+                        + GetSkill(uid, "veh_control") * 0.04f + GetSkill(uid, "veh_fortress") * 0.06f;
+                    if (npcAttack)
+                        reduction += GetSkill(uid, "veh_plating") * 0.03f
+                            + GetSkill(uid, "veh_guard") * 0.04f + GetSkill(uid, "veh_escort") * 0.03f;
+                    bestReduction = Mathf.Max(bestReduction, reduction);
                 }
+                if (bestReduction > 0f)
+                    info.damageTypes.ScaleAll(1f - Mathf.Clamp(bestReduction, 0f, 0.45f));
+            }
+
+            if (victim != null && victim.userID.IsSteamId() && info.damageTypes.Get(DamageType.Radiation) > 0f)
+            {
+                int radRank = GetSkill(victim.userID, "rad") + GetSkill(victim.userID, "rad_filter")
+                    + GetSkill(victim.userID, "rad_master") + GetSkill(victim.userID, "rad_filter_2")
+                    + GetSkill(victim.userID, "rad_master_2");
+                if (radRank > 0)
+                    info.damageTypes.Scale(DamageType.Radiation, Mathf.Max(0.25f, 1f - radRank * 0.06f));
             }
         }
 
@@ -1275,19 +1309,22 @@ namespace Oxide.Plugins
         private object OnHealingItemUse(MedicalTool tool, BasePlayer fromPlayer, IMedicalToolTarget target)
         {
             if (fromPlayer == null || target == null || !fromPlayer.userID.IsSteamId()) return null;
-
             BasePlayer healedPlayer = target.GetEntity() as BasePlayer;
             if (healedPlayer == null) return null;
-
-            int oldMedicRank = GetSkill(fromPlayer.userID, "meds");
-            int medicalRank = GetTabRank(fromPlayer.userID, 4);
-            float bonusHeal = oldMedicRank * 2f + medicalRank * 0.08f;
+            ulong uid = fromPlayer.userID;
+            float bonusHeal = GetSkill(uid, "meds") * 2f
+                + GetSkill(uid, "meds_surgeon") * 2f + GetSkill(uid, "meds_trauma") * 2f
+                + GetSkill(uid, "medical_syringe") * 2f + GetSkill(uid, "medical_doctor") * 2f
+                + GetSkill(uid, "medical_surgeon") * 2f + GetSkill(uid, "medical_master") * 2f
+                + GetSkill(uid, "med_triage") * 2f + GetSkill(uid, "health_recovery") * 2f;
+            if (healedPlayer.health < 40f)
+                bonusHeal += GetSkill(uid, "med_emergency") * 2f + GetSkill(uid, "health_master") * 2f;
             if (bonusHeal > 0f)
             {
                 timer.Once(0.1f, () =>
                 {
                     if (healedPlayer != null && !healedPlayer.IsDestroyed && !healedPlayer.IsDead())
-                        healedPlayer.Heal(bonusHeal);
+                        healedPlayer.Heal(Mathf.Min(28f, bonusHeal));
                 });
             }
             return null;
@@ -1296,16 +1333,27 @@ namespace Oxide.Plugins
         private object OnItemCraft(ItemCraftTask task, BasePlayer player, Item fromTempBlueprint)
         {
             if (task == null || player == null || !player.userID.IsSteamId()) return null;
-
-            int craftRank = GetSkill(player.userID, "craft");
-            int craftSpecialistRank = GetSkill(player.userID, "craft_speed") +
-                GetSkill(player.userID, "craft_expert") + GetSkill(player.userID, "craft_master");
-            int engineeringRank = GetTabRank(player.userID, 6);
-            float reduction = Mathf.Clamp(
-                craftRank * 0.08f + craftSpecialistRank * 0.02f + engineeringRank * 0.0025f,
-                0f, 0.40f
-            );
-            if (reduction > 0f) TryReduceCraftTime(task, reduction);
+            ItemDefinition target = task.blueprint == null ? null : task.blueprint.targetItem;
+            string name = target == null ? "" : target.shortname;
+            ulong uid = player.userID;
+            float reduction = GetSkill(uid, "eng_crafter") * 0.07f
+                + GetSkill(uid, "eng_quickhands") * 0.04f + GetSkill(uid, "eng_efficiency") * 0.04f
+                + GetSkill(uid, "eng_master") * 0.03f + GetSkill(uid, "eng_master_3") * 0.04f;
+            if (name.StartsWith("wall.") || name.StartsWith("floor.") || name.StartsWith("foundation.") ||
+                name.StartsWith("door.") || name.Contains("building"))
+                reduction += GetSkill(uid, "eng_builder") * 0.06f + GetSkill(uid, "eng_architect") * 0.06f
+                    + GetSkill(uid, "eng_fortress") * 0.06f;
+            if (name.StartsWith("rifle.") || name.StartsWith("smg.") || name.StartsWith("pistol.") ||
+                name.StartsWith("shotgun.") || name.StartsWith("ammo."))
+                reduction += GetSkill(uid, "eng_weapon") * 0.06f;
+            if (name.Contains("metal") || name.Contains("pipe") || name.Contains("spring") ||
+                name.Contains("gear") || name.Contains("sheet"))
+                reduction += GetSkill(uid, "eng_smith") * 0.05f + GetSkill(uid, "eng_industry") * 0.05f
+                    + GetSkill(uid, "eng_engineer") * 0.04f;
+            if (name.Contains("syringe") || name.Contains("medical") || name.Contains("bandage") ||
+                name.Contains("largemedkit") || name.Contains("antirad"))
+                reduction += GetSkill(uid, "eng_precision") * 0.06f;
+            if (reduction > 0f) TryReduceCraftTime(task, Mathf.Clamp(reduction, 0f, 0.55f));
             return null;
         }
 
@@ -1337,23 +1385,63 @@ namespace Oxide.Plugins
         private void OnItemCraftFinished(ItemCraftTask task, Item item, ItemCrafter crafter)
         {
             BasePlayer player = crafter == null ? null : crafter.owner;
-            if (player == null || item == null) return;
-            AddXp(player, Mathf.Max(1, item.amount) * 2f);
+            if (player == null || item == null || item.info == null) return;
+            ulong uid = player.userID;
+            float xp = Mathf.Max(1, item.amount) * 2f + GetSkill(uid, "eng_recycler") * 2f
+                + GetSkill(uid, "eng_research") * 3f + GetSkill(uid, "eng_logistics") * 2f
+                + GetSkill(uid, "eng_master") * 3f;
+            AddXp(player, xp);
+
+            if (GetSkill(uid, "eng_salvage") > 0 &&
+                UnityEngine.Random.Range(0f, 1f) < 0.12f * GetSkill(uid, "eng_salvage"))
+                GiveSkillItem(player, "metal.fragments", UnityEngine.Random.Range(4, 13));
+            if (GetSkill(uid, "eng_master_2") > 0 &&
+                UnityEngine.Random.Range(0f, 1f) < 0.08f * GetSkill(uid, "eng_master_2"))
+            {
+                string[] components = { "gears", "metalpipe", "metalspring", "sewingkit", "sheetmetal" };
+                GiveSkillItem(player, components[UnityEngine.Random.Range(0, components.Length)], 1);
+            }
+            if (GetSkill(uid, "eng_artisan") > 0 && item.info.stackable > 1 &&
+                item.amount < item.info.stackable &&
+                UnityEngine.Random.Range(0f, 1f) < 0.08f * GetSkill(uid, "eng_artisan"))
+            {
+                Item extra = ItemManager.CreateByItemID(item.info.itemid, 1, item.skin);
+                if (extra != null) player.GiveItem(extra);
+            }
         }
 
         private void OnEntityMounted(BaseMountable mountable, BasePlayer player)
         {
             if (mountable == null || player == null || !player.userID.IsSteamId()) return;
+            BaseVehicle vehicle = mountable.GetComponentInParent<BaseVehicle>();
+            if (vehicle == null) return;
+            ulong uid = player.userID;
+            bool driverSeat = false;
+            foreach (var point in vehicle.allMountPoints)
+            {
+                if (point != null && point.mountable == mountable && point.isDriver)
+                {
+                    driverSeat = true;
+                    break;
+                }
+            }
 
-            int vehicleRank = GetTabRank(player.userID, 5);
-            if (vehicleRank <= 0) return;
-
-            float now = Time.realtimeSinceStartup;
-            float last;
-            if (_mountXpCooldown.TryGetValue(player.userID, out last) && now - last < 120f) return;
-
-            _mountXpCooldown[player.userID] = now;
-            AddXp(player, 8f + vehicleRank * 0.10f);
+            float xp = GetSkill(uid, "veh_engine") * 2f + GetSkill(uid, "veh_explorer") * 2f;
+            if (driverSeat)
+                xp += GetSkill(uid, "veh_driver") * 8f + GetSkill(uid, "veh_racer") * 5f
+                    + GetSkill(uid, "veh_route") * 4f;
+            if (xp > 0f)
+            {
+                float now = Time.realtimeSinceStartup;
+                float last;
+                if (!_mountXpCooldown.TryGetValue(uid, out last) || now - last >= 120f)
+                {
+                    _mountXpCooldown[uid] = now;
+                    AddXp(player, xp);
+                }
+            }
+            int repairRank = GetSkill(uid, "veh_repair");
+            if (repairRank > 0) vehicle.Heal(repairRank * 8f);
         }
     }
 }
