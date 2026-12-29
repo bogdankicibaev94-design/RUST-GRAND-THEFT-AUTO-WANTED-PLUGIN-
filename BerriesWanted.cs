@@ -1521,7 +1521,7 @@ namespace Oxide.Plugins
             if (tier >= 6)
             {
                 int weaponRoll = UnityEngine.Random.Range(0, 3);
-                timer.Once(0.9f, () => ApplyHeavyScientistWeaponLoadout(npc, weaponRoll, 0));
+                timer.Once(0.35f, () => ApplyHeavyScientistWeaponLoadout(npc, weaponRoll, 0));
                 return;
             }
 
@@ -1666,8 +1666,11 @@ namespace Oxide.Plugins
             }
 
             // Start clean so the AK can never retain a muzzle attachment from the prefab.
-            while (weaponItem.contents.itemList != null && weaponItem.contents.itemList.Count > 0)
-                weaponItem.contents.itemList[0].Remove();
+            if (weaponItem.contents.itemList != null)
+            {
+                for (int i = weaponItem.contents.itemList.Count - 1; i >= 0; i--)
+                    weaponItem.contents.itemList[i].Remove();
+            }
 
             int applied = 0;
             string weaponName = weaponItem.info == null ? string.Empty : weaponItem.info.shortname;
