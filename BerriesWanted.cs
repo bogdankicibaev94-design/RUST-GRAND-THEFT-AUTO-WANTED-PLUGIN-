@@ -5,7 +5,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta27")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta28")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -2390,7 +2390,36 @@ namespace Oxide.Plugins
         {
             if (aircraft == null || aircraft.IsDestroyed) return;
             BaseVehicle vehicle = aircraft as BaseVehicle;
-            object engineController = vehicle == null ? null : (object)vehicle.engineController;
+            object engineController = null;
+            if (vehicle != null)
+            {
+                // BaseVehicle does not expose engineController in every Rust build.
+                // Read it from the concrete runtime vehicle type to keep this shared crash
+                // handler compatible with AttackHelicopter and ScrapTransportHelicopter.
+                Type vehicleType = vehicle.GetType();
+                while (vehicleType != null && engineController == null)
+                {
+                    FieldInfo engineField = vehicleType.GetField("engineController",
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                    if (engineField != null)
+                    {
+                        try { engineController = engineField.GetValue(vehicle); } catch { }
+                    }
+
+                    if (engineController == null)
+                    {
+                        PropertyInfo engineProperty = vehicleType.GetProperty("engineController",
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                        if (engineProperty != null && engineProperty.CanRead)
+                        {
+                            try { engineController = engineProperty.GetValue(vehicle, null); } catch { }
+                        }
+                    }
+
+                    vehicleType = vehicleType.BaseType;
+                }
+            }
+
             if (engineController != null)
             {
                 string[] stopNames = { "StopEngine", "FinishStoppingEngine", "Shutdown", "Stop" };
