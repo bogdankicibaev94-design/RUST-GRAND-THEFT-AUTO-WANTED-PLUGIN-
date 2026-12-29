@@ -5,7 +5,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta20")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta21")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1966,7 +1966,7 @@ namespace Oxide.Plugins
 
             int weaponRoll = UnityEngine.Random.Range(0, 100);
             int modRoll = UnityEngine.Random.Range(0, 100);
-            timer.Once(0.85f, () => ApplyStarWeaponLoadout(npc, tier, weaponRoll, modRoll, 0));
+            timer.Once(0.2f, () => ApplyStarWeaponLoadout(npc, tier, weaponRoll, modRoll, 0));
         }
 
         private void ApplyStarWeaponLoadout(HumanNPC npc, int tier, int weaponRoll, int modRoll, int retry)
