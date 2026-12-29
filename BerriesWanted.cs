@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta15")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta16")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -927,9 +927,12 @@ namespace Oxide.Plugins
             var body = bot.GetComponent<Rigidbody>();
             if (body != null)
             {
-                body.isKinematic = false;
-                body.useGravity = true;
-                body.WakeUp();
+                // Rust's Gen2 navigator owns NPC movement after dismount.
+                // Keep Unity physics from competing with the Rust navmesh step.
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.isKinematic = true;
+                body.useGravity = false;
             }
 
             var brain = bot.Brain;
@@ -943,7 +946,8 @@ namespace Oxide.Plugins
                 brain.sleeping = false;
             }
 
-            bool unityAgentFound = SetUnityNavMeshAgentEnabled(bot, true);
+            // Do not run UnityEngine.AI.NavMeshAgent alongside Rust Gen2 navigation.
+            bool unityAgentFound = SetUnityNavMeshAgentEnabled(bot, false);
             if (nav != null)
             {
                 nav.enabled = true;
@@ -996,9 +1000,12 @@ namespace Oxide.Plugins
             var body = bot.GetComponent<Rigidbody>();
             if (body != null)
             {
-                body.isKinematic = false;
-                body.useGravity = true;
-                body.WakeUp();
+                // Rust's Gen2 navigator owns NPC movement after dismount.
+                // Keep Unity physics from competing with the Rust navmesh step.
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.isKinematic = true;
+                body.useGravity = false;
             }
 
             ActivateWantedNpcNavigation(bot, target, stage, 0);
@@ -1485,52 +1492,177 @@ namespace Oxide.Plugins
                 }
                 else if (lvl == 5)
                 {
-                    // Five stars means the light patrol helicopter only. No extra ground vehicle.
-                    if (!HasActiveSquadEntity<PatrolHelicopter>(s))
+                    // Five stars adds a dedicated heavy-scientist response on foot.
+                    for (int heavy = 0; heavy < 3; heavy++)
                     {
-                        Vector3 sky = p.transform.position + new Vector3(0f, 36f, 0f);
-                        var h = GameManager.server.CreateEntity("assets/prefabs/npc/patrol helicopter/patrolhelicopter.prefab", sky, Quaternion.identity) as PatrolHelicopter;
-                        if (h != null) { h.Spawn(); h.InitializeHealth(1800f, 1800f); h.SendNetworkUpdateImmediate(); s.Squad.Add(h); }
+                        if (GetTotalWantedEntityCount() >= MaxWantedEntities ||
+                            s.Squad.Count >= MaxWantedEntitiesPerPlayer) break;
+                        SpawnSci(s, p, farPos, 300f, 5, false, HeavyScientistPrefab);
                     }
                 }
                 else if (lvl == 6)
                 {
                     SpawnWantedBradley(s, p, farPos);
                     SpawnCar(s, p, farPos, 6);
+
+                    if (!HasActiveSquadEntity<PatrolHelicopter>(s))
+                    {
+                        Vector3 sky = p.transform.position + new Vector3(0f, 36f, 0f);
+                        var h = GameManager.server.CreateEntity("assets/prefabs/npc/patrol helicopter/patrolhelicopter.prefab", sky, Quaternion.identity) as PatrolHelicopter;
+                        if (h != null) { h.Spawn(); h.InitializeHealth(1800f, 1800f); h.SendNetworkUpdateImmediate(); s.Squad.Add(h); }
+                    }
+
+                    if (UnityEngine.Random.Range(0, 100) < 15)
+                        SpawnWantedSniper(s, p);
                 }
             }
         }
         private void DressSci(HumanNPC npc, int tier, bool isDriver)
         {
-            if (npc == null || npc.IsDestroyed || npc.IsDead()) return;
-            if (tier >= 6 || (npc.ShortPrefabName != null && npc.ShortPrefabName.Contains("heavy"))) return;
-
-            int preset = UnityEngine.Random.Range(0, 5);
-            string division = "ROAD";
-            string prefabName = npc.ShortPrefabName ?? string.Empty;
-            if (prefabName.Contains("arctic")) division = "ARCTIC";
-            else if (prefabName.Contains("oilrig")) division = "NAVAL";
-
-            timer.Once(0.75f, () => ApplyScientistLoadout(npc, division, preset, 0));
+            // Preserve each native scientist prefab's original equipment and appearance.
+            // Wanted does not replace ROAD, NAVAL, ARCTIC or HEAVY scientist clothing.
         }
 
         private void ScheduleWantedWeaponMods(HumanNPC npc, int tier)
         {
-            if (npc == null || npc.IsDestroyed || npc.IsDead() || tier < 3) return;
+            if (npc == null || npc.IsDestroyed || npc.IsDead() || tier < 2) return;
 
-            if (tier >= 6)
+            int weaponRoll = UnityEngine.Random.Range(0, 100);
+            int modRoll = UnityEngine.Random.Range(0, 100);
+            timer.Once(0.85f, () => ApplyStarWeaponLoadout(npc, tier, weaponRoll, modRoll, 0));
+        }
+
+        private void ApplyStarWeaponLoadout(HumanNPC npc, int tier, int weaponRoll, int modRoll, int retry)
+        {
+            if (npc == null || npc.IsDestroyed || npc.IsDead() || tier < 2) return;
+            if (npc.inventory == null || npc.inventory.containerBelt == null)
             {
-                int weaponRoll = UnityEngine.Random.Range(0, 3);
-                timer.Once(0.35f, () => ApplyHeavyScientistWeaponLoadout(npc, weaponRoll, 0));
+                if (retry < 8) timer.Once(0.35f, () => ApplyStarWeaponLoadout(npc, tier, weaponRoll, modRoll, retry + 1));
+                else Puts($"[BerriesWanted][WEAPON_LOADOUT_FAILED] tier={tier}; belt inventory did not initialize.");
                 return;
             }
 
-            int attachmentRoll = UnityEngine.Random.Range(0, 100);
-            timer.Once(1.0f, () => ApplyWantedWeaponMods(npc, tier, attachmentRoll, 0));
+            string[] pool;
+            if (tier == 2 || tier == 3)
+                pool = new[] { "smg.mp5" };
+            else if (tier == 4)
+                pool = new[] { "smg.mp5", "rifle.lr300", "rifle.sks" };
+            else
+                pool = new[] { "rifle.ak", "shotgun.m4", "lmg.m249" };
+
+            string weaponName = pool[weaponRoll % pool.Length];
+            ItemContainer belt = npc.inventory.containerBelt;
+            ItemContainer main = npc.inventory.containerMain;
+
+            if (belt.itemList != null)
+            {
+                for (int i = belt.itemList.Count - 1; i >= 0; i--)
+                {
+                    Item existing = belt.itemList[i];
+                    if (existing != null && existing.info != null && existing.info.category == ItemCategory.Weapon)
+                        existing.Remove();
+                }
+            }
+
+            if (main != null && main.itemList != null)
+            {
+                for (int i = main.itemList.Count - 1; i >= 0; i--)
+                {
+                    Item existing = main.itemList[i];
+                    if (existing != null && existing.info != null && existing.info.category == ItemCategory.Weapon)
+                        existing.Remove();
+                }
+            }
+
+            Item weaponItem = ItemManager.CreateByName(weaponName, 1);
+            if (weaponItem == null)
+            {
+                Puts($"[BerriesWanted][WEAPON_LOADOUT_FAILED] tier={tier}; could not create {weaponName}.");
+                return;
+            }
+
+            if (!weaponItem.MoveToContainer(belt))
+            {
+                weaponItem.Remove();
+                Puts($"[BerriesWanted][WEAPON_LOADOUT_FAILED] tier={tier}; no belt slot for {weaponName}.");
+                return;
+            }
+
+            string ammoName = weaponName == "smg.mp5" ? "ammo.pistol" :
+                (weaponName == "shotgun.m4" ? "ammo.shotgun" : "ammo.rifle");
+            int ammoAmount = weaponName == "shotgun.m4" ? 64 : 128;
+            if (main != null)
+            {
+                Item ammo = ItemManager.CreateByName(ammoName, ammoAmount);
+                if (ammo != null && !ammo.MoveToContainer(main))
+                    ammo.Remove();
+            }
+
+            npc.UpdateActiveItem(weaponItem.uid);
+            npc.SendNetworkUpdateImmediate();
+
+            Puts($"[BerriesWanted][STAR_WEAPON_LOCKED] tier={tier} weapon={weaponName}.");
+            timer.Once(0.35f, () => ApplyStarWeaponAttachments(npc, weaponItem, tier, modRoll, 0));
         }
 
-        // Heavy units are restricted to the three requested firearms only:
-        // Assault Rifle, M249 and the M4 (Benelli-style) shotgun.
+        private void ApplyStarWeaponAttachments(HumanNPC npc, Item weaponItem, int tier, int modRoll, int retry)
+        {
+            if (npc == null || npc.IsDestroyed || npc.IsDead() ||
+                weaponItem == null || weaponItem.info == null || weaponItem.parent == null) return;
+
+            if (weaponItem.contents == null)
+            {
+                if (retry < 5) timer.Once(0.35f, () => ApplyStarWeaponAttachments(npc, weaponItem, tier, modRoll, retry + 1));
+                else Puts($"[BerriesWanted][WEAPON_MODS_FAILED] tier={tier} weapon={weaponItem.info.shortname}; attachment container missing.");
+                return;
+            }
+
+            if (weaponItem.contents.itemList != null)
+            {
+                for (int i = weaponItem.contents.itemList.Count - 1; i >= 0; i--)
+                    weaponItem.contents.itemList[i].Remove();
+            }
+
+            int applied = 0;
+            string weaponName = weaponItem.info.shortname;
+
+            if (tier == 2)
+            {
+                AddWantedWeaponMod(weaponItem,
+                    (modRoll < 50 ? "weapon.mod.lasersight" : "weapon.mod.flashlight"), ref applied);
+            }
+            else if (tier == 3)
+            {
+                AddWantedWeaponMod(weaponItem, "weapon.mod.holosight", ref applied);
+                AddWantedWeaponMod(weaponItem,
+                    (modRoll < 50 ? "weapon.mod.lasersight" : "weapon.mod.flashlight"), ref applied);
+            }
+            else
+            {
+                AddWantedWeaponMod(weaponItem, "weapon.mod.holosight", ref applied);
+                AddWantedWeaponMod(weaponItem,
+                    (modRoll < 50 ? "weapon.mod.lasersight" : "weapon.mod.flashlight"), ref applied);
+
+                if (UnityEngine.Random.Range(0, 100) < 30)
+                    AddWantedWeaponMod(weaponItem, "weapon.mod.extendedmags", ref applied);
+                if (UnityEngine.Random.Range(0, 100) < 40)
+                    AddWantedWeaponMod(weaponItem, "weapon.mod.silencer", ref applied);
+            }
+
+            BaseProjectile held = weaponItem.GetHeldEntity() as BaseProjectile;
+            if (held != null && held.primaryMagazine != null)
+            {
+                held.primaryMagazine.contents = held.primaryMagazine.capacity;
+                held.SendNetworkUpdateImmediate();
+            }
+
+            weaponItem.MarkDirty();
+            npc.UpdateActiveItem(weaponItem.uid);
+            npc.SendNetworkUpdateImmediate();
+
+            Puts($"[BerriesWanted][WEAPON_MODS_APPLIED] tier={tier} weapon={weaponName} mods={applied}; allowedModTable=STAR_{tier}.");
+        }
+
         private void ApplyHeavyScientistWeaponLoadout(HumanNPC npc, int weaponRoll, int retry)
         {
             if (npc == null || npc.IsDestroyed || npc.IsDead()) return;
