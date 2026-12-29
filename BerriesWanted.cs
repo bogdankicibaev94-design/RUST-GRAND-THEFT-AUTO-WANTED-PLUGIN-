@@ -1647,14 +1647,14 @@ namespace Oxide.Plugins
             npc.UpdateActiveItem(selectedWeapon.uid);
             npc.SendNetworkUpdateImmediate();
 
-            Puts($"[BerriesWanted][HEAVY_WEAPON_LOCKED] weapon={weaponName}; allowed=rifle.ak,lmg.m249,shotgun.m4; removedBanned={weaponItems.Count - (selectedWeapon == null ? 0 : 1)}.");
+            Puts($"[BerriesWanted][HEAVY_WEAPON_LOCKED] weapon={weaponName}; allowed=rifle.ak,lmg.m249,shotgun.m4; removedBanned={weaponItems.Count - (createdWeapon == null ? 1 : 0)}.");
             timer.Once(0.35f, () => ApplyHeavyScientistWeaponAttachments(npc, selectedWeapon, retry));
         }
 
         private void ApplyHeavyScientistWeaponAttachments(HumanNPC npc, Item weaponItem, int retry)
         {
             if (npc == null || npc.IsDestroyed || npc.IsDead() ||
-                weaponItem == null || weaponItem.IsRemoved()) return;
+                weaponItem == null || weaponItem.info == null || weaponItem.parent == null) return;
 
             if (weaponItem.contents == null)
             {
@@ -1690,7 +1690,12 @@ namespace Oxide.Plugins
                     "weapon.mod.muzzlebrake",
                     "weapon.mod.muzzleboost",
                     "weapon.mod.small.scope",
-                    "weapon.mod.simplesight"
+                    "weapon.mod.8x.scope",
+                    "weapon.mod.simplesight",
+                    "weapon.mod.gascompressionoverdrive",
+                    "weapon.mod.oilfiltersilencer",
+                    "weapon.mod.sodacansilencer",
+                    "weapon.mod.targetingattachment"
                 };
 
                 for (int i = candidates.Length - 1; i > 0; i--)
