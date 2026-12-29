@@ -5,7 +5,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta21")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta22")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1687,13 +1687,12 @@ namespace Oxide.Plugins
             }
 
             wear.Clear();
-            Item suit = ItemManager.CreateByName("hazmatsuit.arcticsuit", 1);
+            // Frontiersman Pack / Frontier Suit ("Меховой костюм"), not Arctic Suit.
+            Item suit = ItemManager.CreateByName("hazmatsuit.frontier", 1);
             if (suit == null || !suit.MoveToContainer(wear))
             {
                 if (suit != null) suit.Remove();
-                Puts("[BerriesWanted][SNIPER_SUIT_FAILED] Arctic Suit hazmatsuit.arcticsuit is unavailable; trying native arctic scientist suit.");
-                suit = ItemManager.CreateByName("hazmatsuit_scientist_arctic", 1);
-                if (suit != null && !suit.MoveToContainer(wear)) suit.Remove();
+                PrintWarning("[BerriesWanted][SNIPER_SUIT_FAILED] Could not equip Frontier Suit (hazmatsuit.frontier).");
             }
 
             // Bolt is selected 75% of the time; L96 is selected 25%.
@@ -1772,7 +1771,7 @@ namespace Oxide.Plugins
             SetWantedSniperPosture(npc, true);
             sniper.NextShotAt = Time.realtimeSinceStartup + 10f;
 
-            Puts($"[BerriesWanted][SNIPER_EQUIPPED] weapon={weaponName} scope={(bolt ? "small.scope 75% / variable 16x 25%" : "variable scope 16x 100%")} laser=40% militarySilencer=5% suit=hazmatsuit.arcticsuit.");
+            Puts($"[BerriesWanted][SNIPER_EQUIPPED] weapon={weaponName} scope={(bolt ? "small.scope 75% / variable 16x 25%" : "variable scope 16x 100%")} laser=40% militarySilencer=5% suit=hazmatsuit.frontier.");
         }
 
         private void SetWantedSniperPosture(HumanNPC npc, bool aiming)
@@ -1909,7 +1908,6 @@ namespace Oxide.Plugins
 
             projectile.primaryMagazine.contents = Mathf.Max(0, projectile.primaryMagazine.contents - 1);
             projectile.SendNetworkUpdateImmediate();
-            sniper.Npc.ForceSignalAttack();
 
             Effect.server.Run(projectile.attackFX.resourcePath, projectile,
                 StringPool.Get(projectile.handBone), Vector3.zero, Vector3.forward, null, false);
