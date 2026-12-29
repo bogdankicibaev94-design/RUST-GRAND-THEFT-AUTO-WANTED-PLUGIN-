@@ -44,6 +44,8 @@ namespace Oxide.Plugins
             public BaseEntity Entity;
             public BaseVehicle Vehicle;
             public BasePlayer Target;
+            public HumanNPC Pilot;
+            public HumanNPC Gunner;
             public List<HumanNPC> Crew = new List<HumanNPC>();
             public float NextRocketAt;
             public Vector3 LastTargetPosition;
@@ -1924,6 +1926,8 @@ namespace Oxide.Plugins
                         PrintError("[BerriesWanted][ATTACK_HELI_CREW_CREATE_FAILED] role=" + (seatInfo.IsDriver ? "PILOT" : "GUNNER"));
                         continue;
                     }
+                    if (seatInfo.IsDriver) record.Pilot = bot;
+                    else record.Gunner = bot;
                     seatInfo.Mount.AttemptMount(bot);
                     timer.Once(0.2f, () => FinishAttackCrewMount(record, state, seatInfo.Mount, bot, seatInfo.IsDriver, 0));
                 }
@@ -2242,7 +2246,7 @@ namespace Oxide.Plugins
             if (heli == null || heli.Vehicle == null || heli.Vehicle.IsDestroyed ||
                 heli.Target == null || !heli.Target.IsConnected) return;
 
-            HumanNPC gunner = heli.Crew.Count > 1 ? heli.Crew[1] : null;
+            HumanNPC gunner = heli.Gunner;
             if (gunner == null || gunner.IsDestroyed || gunner.IsDead()) return;
 
             bool incendiary = UnityEngine.Random.Range(0, 100) < 10;
@@ -3566,7 +3570,8 @@ namespace Oxide.Plugins
                     var mount = seat.Mount;
                     if (mount == null || mount.IsDestroyed || mount.GetMounted() != null) continue;
 
-                    // All tier-6 seats use the same heavy scientist prefab.
+                    // Wanted car crews at four stars and above use native Oil Rig scientists.
+                    // Heavy scientists are kept for explicitly spawned heavy foot squads and sniper units.
                     string actualPrefab = pref;
                     Vector3 seatSpawn = mount.transform.position + Vector3.up * 0.15f;
                     var bot = GameManager.server.CreateEntity(actualPrefab, seatSpawn, mount.transform.rotation) as HumanNPC;
