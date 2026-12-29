@@ -25,7 +25,7 @@ namespace Oxide.Plugins
         private string _roadSci = RoadScientistPrefab;
         private string _rigSci = OilRigScientistPrefab;
         private string _heavySci = HeavyScientistPrefab;
-        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public bool DriverStays; public bool ChaseFinalApproach; public bool MountingComplete; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; public int PendingMounts; public int MountSuccesses; public int MountFailures; public int WantedCrew; public Vector3 LastPosition; public float SpawnedAt; public float LastMovementAt; public HashSet<HumanNPC> PendingDismounts = new HashSet<HumanNPC>(); }
+        private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public HumanNPC LastDriver; public bool DriverKilled; public bool DriverStays; public bool ChaseFinalApproach; public bool MountingComplete; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; public int PendingMounts; public int MountSuccesses; public int MountFailures; public int WantedCrew; public Vector3 LastPosition; public float SpawnedAt; public float LastMovementAt; public HashSet<HumanNPC> PendingDismounts = new HashSet<HumanNPC>(); }
         private class WantedCrewSeat { public BaseMountable Mount; public bool IsDriver; }
         private class WantedSniper
         {
@@ -45,6 +45,8 @@ namespace Oxide.Plugins
         private readonly Dictionary<string, float> _wantedNpcLastMoveTimes = new Dictionary<string, float>();
         private readonly Dictionary<string, float> _wantedNpcLastWakeTimes = new Dictionary<string, float>();
         private readonly Dictionary<string, int> _wantedNpcWakeAttempts = new Dictionary<string, int>();
+        private readonly Dictionary<string, float> _wantedNpcForcedTargetTimes = new Dictionary<string, float>();
+        private readonly Dictionary<string, Vector3> _wantedNpcForcedTargetPositions = new Dictionary<string, Vector3>();
         private readonly HashSet<string> _scriptedVehicleCleanupIds = new HashSet<string>();
         private readonly HashSet<ulong> _wantedNpcUserIds = new HashSet<ulong>();
         private readonly HashSet<ulong> _wantedSniperUserIds = new HashSet<ulong>();
@@ -72,6 +74,7 @@ namespace Oxide.Plugins
             timer.Every(1f, () => TickWanted());
             timer.Every(0.25f, () => DriveCars());
             timer.Every(2f, () => TrackWantedNpcPositions());
+            timer.Every(1f, () => RefreshWantedNpcTargets());
             timer.Every(0.5f, () => TickWantedSnipers());
             timer.Once(3f, () => BuildRoadGraph());
         }
@@ -82,6 +85,43 @@ namespace Oxide.Plugins
             CuiHelper.DestroyUi(p, WantedUI);
         }
         private void Unload() { foreach (var p in BasePlayer.activePlayerList) DestroyWantedUI(p); foreach (var kv in _st) ClearAll(kv.Value); _wantedNpcUserIds.Clear(); _wantedSniperUserIds.Clear(); }
+        private void AbandonWantedVehicle(WantedState state, ChaseVeh cv, string reason)
+        {
+            if (cv == null || cv.Veh == null || cv.Veh.IsDestroyed) return;
+            BaseVehicle vehicle = cv.Veh;
+            BasePlayer target = cv.Target;
+            Rigidbody body = vehicle.GetComponent<Rigidbody>();
+            if (body != null)
+            {
+                body.velocity = new Vector3(0f, body.velocity.y, 0f);
+                body.angularVelocity = Vector3.zero;
+            }
+
+            if (state != null)
+            {
+                state.Squad.Remove(vehicle);
+                if (cv.LastDriver != null) state.Squad.Remove(cv.LastDriver);
+            }
+
+            foreach (HumanNPC bot in cv.Crew.ToArray())
+            {
+                if (bot == null || bot.IsDestroyed || bot.IsDead()) continue;
+                BaseMountable mount = bot.GetMounted();
+                if (mount != null) mount.DismountPlayer(bot);
+                cv.PendingDismounts.Add(bot);
+                timer.Once(0.15f, () => CompleteCrewDismount(cv, bot, target, 0));
+            }
+
+            cv.Crew.Clear();
+            cv.Route = null;
+            cv.RouteIndex = 0;
+            cv.Target = null;
+            cv.Driver = null;
+            cv.DriverStays = false;
+            cv.State = 8;
+            Puts($"[BerriesWanted v39.1][VEHICLE_ABANDONED] reason={reason}; tier={cv.Tier}; id={(vehicle.net == null ? "?" : vehicle.net.ID.ToString())}; vehicle remains in the world and will decay naturally.");
+        }
+
         private void KillWantedVehicle(BaseVehicle vehicle)
         {
             if (vehicle == null || vehicle.IsDestroyed) return;
@@ -117,8 +157,14 @@ namespace Oxide.Plugins
             {
                 if (e == null || e.IsDestroyed) continue;
                 var vehicle = e as BaseVehicle;
-                if (vehicle != null) KillWantedVehicle(vehicle);
-                else e.Kill();
+                if (vehicle != null)
+                {
+                    // Wanted cars are world vehicles, not temporary NPC entities.
+                    // Clearing wanted or unloading this plugin must not erase them or their contents.
+                    Puts($"[BerriesWanted v39.1][VEHICLE_PRESERVED] id={(vehicle.net == null ? "?" : vehicle.net.ID.ToString())}; left in world for natural decay.");
+                    continue;
+                }
+                e.Kill();
             }
             s.Squad.Clear();
             s.Cars.Clear();
@@ -214,6 +260,13 @@ namespace Oxide.Plugins
                     var cv = kv.Value.Cars[cIdx];
                     if (cv.Veh == null || cv.Veh.IsDestroyed) { kv.Value.Cars.RemoveAt(cIdx); continue; }
 
+                    if (cv.DriverKilled || (cv.LastDriver != null && !cv.LastDriver.IsDestroyed && cv.LastDriver.IsDead()))
+                    {
+                        AbandonWantedVehicle(kv.Value, cv, "DRIVER_KILLED");
+                        kv.Value.Cars.RemoveAt(cIdx);
+                        continue;
+                    }
+
                     float vehicleNow = Time.realtimeSinceStartup;
                     Vector3 vehiclePosition = cv.Veh.transform.position;
                     if (cv.SpawnedAt <= 0f)
@@ -229,8 +282,8 @@ namespace Oxide.Plugins
                     }
                     if (cv.State != 1 && cv.State != 5 && vehicleNow - cv.SpawnedAt >= 20f && vehicleNow - cv.LastMovementAt >= VehicleIdleCleanupSeconds)
                     {
-                        Puts($"[BerriesWanted v39.1][VEHICLE_IDLE_CLEANUP] tier={cv.Tier} id={(cv.Veh.net == null ? "?" : cv.Veh.net.ID.ToString())} state={cv.State} idle={vehicleNow - cv.LastMovementAt:0.0}s pos={vehiclePosition}; vehicle removed and crew release queued.");
-                        KillWantedVehicle(cv.Veh);
+                        Puts($"[BerriesWanted v39.1][VEHICLE_IDLE_ABANDON] tier={cv.Tier} id={(cv.Veh.net == null ? "?" : cv.Veh.net.ID.ToString())} state={cv.State} idle={vehicleNow - cv.LastMovementAt:0.0}s pos={vehiclePosition}; car is preserved for natural decay.");
+                        AbandonWantedVehicle(kv.Value, cv, "IDLE_TIMEOUT");
                         kv.Value.Cars.RemoveAt(cIdx);
                         continue;
                     }
@@ -364,7 +417,11 @@ namespace Oxide.Plugins
                         if (modularCar != null)
                         {
                             var actualDriver = modularCar.GetDriver() as HumanNPC;
-                            if (actualDriver != null) cv.Driver = actualDriver;
+                            if (actualDriver != null)
+                {
+                    cv.Driver = actualDriver;
+                    cv.LastDriver = actualDriver;
+                }
                         }
 
                         // 60% of arrivals leave with the verified driver still behind the wheel and return to the nearest RT.
@@ -920,6 +977,8 @@ namespace Oxide.Plugins
         private void ForgetWantedNpc(string key)
         {
             if (string.IsNullOrEmpty(key)) return;
+            _wantedNpcForcedTargetTimes.Remove(key);
+            _wantedNpcForcedTargetPositions.Remove(key);
             _wantedNpcLastPositions.Remove(key);
             _wantedNpcSpawnPositions.Remove(key);
             _wantedNpcLeftSpawn.Remove(key);
@@ -934,6 +993,63 @@ namespace Oxide.Plugins
             var memory = bot.Brain == null || bot.Brain.Events == null ? null : bot.Brain.Events.Memory;
             if (memory != null) memory.Entity.Set(target, 0);
         }
+
+        private Vector3 GetWantedNpcChasePoint(HumanNPC bot, BasePlayer target)
+        {
+            Vector3 targetPosition = target.transform.position;
+            Vector3 sameLevelPosition = new Vector3(targetPosition.x, bot.transform.position.y, targetPosition.z);
+            UnityEngine.AI.NavMeshHit hit;
+
+            // First try to find a walkable point on the NPC's current vertical layer.
+            // This prevents a target on a roof/cliff from producing an unreachable destination
+            // merely because the player's Y coordinate is far above or below the scientist.
+            if (UnityEngine.AI.NavMesh.SamplePosition(sameLevelPosition, out hit, 45f, UnityEngine.AI.NavMesh.AllAreas))
+                return hit.position;
+
+            // If the player is on another walkable floor or level, use the nearest valid navmesh point there.
+            if (UnityEngine.AI.NavMesh.SamplePosition(targetPosition, out hit, 100f, UnityEngine.AI.NavMesh.AllAreas))
+                return hit.position;
+
+            return sameLevelPosition;
+        }
+
+        private void RefreshWantedNpcTargets()
+        {
+            float now = Time.realtimeSinceStartup;
+            foreach (KeyValuePair<ulong, WantedState> entry in _st)
+            {
+                WantedState state = entry.Value;
+                if (state == null || state.Stars <= 0) continue;
+                BasePlayer target = BasePlayer.FindByID(entry.Key);
+                if (target == null || !target.IsConnected) continue;
+
+                foreach (BaseEntity entity in state.Squad)
+                {
+                    HumanNPC bot = entity as HumanNPC;
+                    if (bot == null || bot.IsDestroyed || bot.IsDead() || bot.net == null) continue;
+                    if (_wantedSniperUserIds.Contains(bot.userID) || bot.HasParent() || bot.GetMounted() != null) continue;
+                    if (GetHorizontalDistance(bot.transform.position, target.transform.position) > 250f) continue;
+
+                    SetWantedTargetMemory(bot, target);
+                    string key = bot.net.ID.ToString();
+                    float lastRefresh;
+                    Vector3 lastDestination;
+                    Vector3 destination = GetWantedNpcChasePoint(bot, target);
+                    bool hasTime = _wantedNpcForcedTargetTimes.TryGetValue(key, out lastRefresh);
+                    bool hasDestination = _wantedNpcForcedTargetPositions.TryGetValue(key, out lastDestination);
+                    if (!hasTime || now - lastRefresh >= 2.0f ||
+                        !hasDestination || GetHorizontalDistance(lastDestination, destination) >= 5f)
+                    {
+                        BaseNavigator nav = bot.Brain != null ? bot.Brain.Navigator : bot.GetComponent<BaseNavigator>();
+                        if (nav != null && nav.enabled)
+                            nav.SetDestination(destination, BaseNavigator.NavigationSpeed.Fast);
+                        _wantedNpcForcedTargetTimes[key] = now;
+                        _wantedNpcForcedTargetPositions[key] = destination;
+                    }
+                }
+            }
+        }
+
         private void ActivateWantedNpcNavigation(HumanNPC bot, BasePlayer target, string stage, int retry = 0)
         {
             if (bot == null || bot.IsDestroyed || bot.IsDead()) return;
@@ -981,7 +1097,7 @@ namespace Oxide.Plugins
                 nav.BestRoamPointMaxDistance = 2500f;
 
                 if (target != null && target.IsConnected)
-                    nav.SetDestination(target.transform.position, BaseNavigator.NavigationSpeed.Fast);
+                    nav.SetDestination(GetWantedNpcChasePoint(bot, target), BaseNavigator.NavigationSpeed.Fast);
             }
 
             SetWantedTargetMemory(bot, target);
@@ -1005,7 +1121,7 @@ namespace Oxide.Plugins
                     var currentNav = currentBrain != null ? currentBrain.Navigator : bot.GetComponent<BaseNavigator>();
                     if (currentNav != null && target != null && target.IsConnected)
                     {
-                        currentNav.SetDestination(target.transform.position, BaseNavigator.NavigationSpeed.Fast);
+                        currentNav.SetDestination(GetWantedNpcChasePoint(bot, target), BaseNavigator.NavigationSpeed.Fast);
                         SetWantedTargetMemory(bot, target);
                         bot.SendNetworkUpdateImmediate();
                     }
@@ -1303,6 +1419,14 @@ namespace Oxide.Plugins
             if (deadNpc != null)
             {
                 if (deadNpc.net != null) ForgetWantedNpc(deadNpc.net.ID.ToString());
+                foreach (WantedState state in _st.Values)
+                {
+                    foreach (ChaseVeh chase in state.Cars)
+                    {
+                        if (chase != null && (chase.LastDriver == deadNpc || chase.Driver == deadNpc))
+                            chase.DriverKilled = true;
+                    }
+                }
                 ulong deadNpcUserId = deadNpc.userID;
                 timer.Once(5f, () => _wantedNpcUserIds.Remove(deadNpcUserId));
             }
@@ -2234,7 +2358,11 @@ namespace Oxide.Plugins
 
                 bot.SendNetworkUpdateImmediate();
                 cv.Crew.Add(bot);
-                if (isDriverSeat) cv.Driver = bot;
+                if (isDriverSeat)
+                {
+                    cv.Driver = bot;
+                    cv.LastDriver = bot;
+                }
 
                 cv.MountSuccesses++;
                 var modularCar = veh as ModularCar;
