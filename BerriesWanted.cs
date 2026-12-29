@@ -5,13 +5,13 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta23")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta24")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
         private const string WantedUI = "Berries_Wanted_UI";
         private const int MaxWantedEntities = 200;
-        private const int MaxWantedEntitiesPerPlayer = 32;
+        private const int MaxWantedEntitiesPerPlayer = 56;
         private const float WantedWaveInterval = 25f;
         private const float NpcIdleCleanupSeconds = 35f;
         private const float NpcSpawnGraceSeconds = 20f;
@@ -35,6 +35,34 @@ namespace Oxide.Plugins
             public float NextShotAt;
             public string WeaponName;
         }
+        private class WantedAttackHeli
+        {
+            public BaseEntity Entity;
+            public BaseVehicle Vehicle;
+            public BasePlayer Target;
+            public List<HumanNPC> Crew = new List<HumanNPC>();
+            public float NextRocketAt;
+            public Vector3 LastTargetPosition;
+            public float LastTargetSampleAt;
+            public Vector3 TargetVelocity;
+        }
+        private class WantedChinook
+        {
+            public CH47HelicopterAIController Controller;
+            public BasePlayer Target;
+            public List<HumanNPC> Crew = new List<HumanNPC>();
+            public List<HumanNPC> DeckCrew = new List<HumanNPC>();
+            public HumanNPC Pilot;
+            public HumanNPC Gunner;
+            public int State;
+            public float StoppedTimer;
+            public float NextDeckShotAt;
+            public float StateTimer;
+            public Vector3 LastTargetPosition;
+            public float LastTargetSampleAt;
+            public Vector3 TargetVelocity;
+            public Vector3 OilRigPosition;
+        }
         private class RoadNode { public Vector3 Pos; public int Road; public List<int> Links = new List<int>(); }
         private class RouteQueue : IComparable<RouteQueue> { public int Node; public float Distance; public int Serial; public int CompareTo(RouteQueue other) { int c = Distance.CompareTo(other.Distance); return c != 0 ? c : Serial.CompareTo(other.Serial); } }
         private readonly List<RoadNode> _roadNodes = new List<RoadNode>();
@@ -54,7 +82,20 @@ namespace Oxide.Plugins
         private readonly HashSet<string> _allowedWantedLootAmmo = new HashSet<string> { "ammo.pistol", "ammo.shotgun", "arrow.wooden" };
         private bool _roadGraphReady;
         private float _nextRoadGraphRetry;
-        private class WantedState { public int Stars = 0, Kills = 0; public float HideTimer = 0f, NextWave = 0f, NextUiUpdate = 0f, NextZoneUpdate = 0f; public Vector3 SearchPos; public MapMarkerGenericRadius Zone; public List<BaseEntity> Squad = new List<BaseEntity>(); public List<ChaseVeh> Cars = new List<ChaseVeh>(); public List<WantedSniper> Snipers = new List<WantedSniper>(); }
+        private class WantedState
+        {
+            public int Stars = 0, Kills = 0;
+            public float HideTimer = 0f, NextWave = 0f, NextUiUpdate = 0f, NextZoneUpdate = 0f;
+            public Vector3 SearchPos;
+            public ulong TargetId;
+            public MapMarkerGenericRadius Zone;
+            public VendingMachineMapMarker NameMarker;
+            public List<BaseEntity> Squad = new List<BaseEntity>();
+            public List<ChaseVeh> Cars = new List<ChaseVeh>();
+            public List<WantedSniper> Snipers = new List<WantedSniper>();
+            public List<WantedAttackHeli> AttackHelis = new List<WantedAttackHeli>();
+            public List<WantedChinook> Chinooks = new List<WantedChinook>();
+        }
         private Dictionary<ulong, WantedState> _st = new Dictionary<ulong, WantedState>(); private HashSet<ulong> _disabled = new HashSet<ulong>();
         private WantedState GetSt(ulong id) { if (!_st.ContainsKey(id)) _st[id] = new WantedState(); return _st[id]; }
         private int GetTotalWantedEntityCount()
@@ -76,6 +117,7 @@ namespace Oxide.Plugins
             timer.Every(2f, () => TrackWantedNpcPositions());
             timer.Every(1f, () => RefreshWantedNpcTargets());
             timer.Every(0.5f, () => TickWantedSnipers());
+            timer.Every(0.25f, () => TickWantedAircraft());
             timer.Once(3f, () => BuildRoadGraph());
         }
         private void DestroyWantedUI(BasePlayer p)
@@ -153,14 +195,45 @@ namespace Oxide.Plugins
                     _wantedNpcUserIds.Remove(sniper.Npc.userID);
                 }
             }
-            foreach (var e in s.Squad)
+            // Aircraft are managed response units and are removed with the wanted state.
+            foreach (WantedAttackHeli air in s.AttackHelis.ToArray())
+            {
+                if (air == null) continue;
+                foreach (HumanNPC bot in air.Crew.ToArray())
+                {
+                    if (bot != null && !bot.IsDestroyed) bot.Kill();
+                    if (bot != null) s.Squad.Remove(bot);
+                }
+                if (air.Entity != null && !air.Entity.IsDestroyed)
+                {
+                    s.Squad.Remove(air.Entity);
+                    air.Entity.Kill();
+                }
+            }
+            foreach (WantedChinook air in s.Chinooks.ToArray())
+            {
+                if (air == null) continue;
+                foreach (HumanNPC bot in air.Crew.ToArray())
+                {
+                    if (bot != null && !bot.IsDestroyed) bot.Kill();
+                    if (bot != null) s.Squad.Remove(bot);
+                }
+                if (air.Controller != null && !air.Controller.IsDestroyed)
+                {
+                    s.Squad.Remove(air.Controller);
+                    air.Controller.Kill();
+                }
+            }
+            foreach (var e in s.Squad.ToArray())
             {
                 if (e == null || e.IsDestroyed) continue;
                 var vehicle = e as BaseVehicle;
-                if (vehicle != null)
+                string prefabName = (e.ShortPrefabName ?? string.Empty).ToLowerInvariant();
+                bool wantedAircraft = prefabName.Contains("attackhelicopter") || prefabName.Contains("ch47");
+                if (vehicle != null && !wantedAircraft)
                 {
                     // Wanted cars are world vehicles, not temporary NPC entities.
-                    // Clearing wanted or unloading this plugin must not erase them or their contents.
+                    // Clearing wanted must not erase them or their contents.
                     Puts($"[BerriesWanted v39.1][VEHICLE_PRESERVED] id={(vehicle.net == null ? "?" : vehicle.net.ID.ToString())}; left in world for natural decay.");
                     continue;
                 }
@@ -169,7 +242,10 @@ namespace Oxide.Plugins
             s.Squad.Clear();
             s.Cars.Clear();
             s.Snipers.Clear();
+            s.AttackHelis.Clear();
+            s.Chinooks.Clear();
             if (s.Zone != null && !s.Zone.IsDestroyed) s.Zone.Kill();
+            if (s.NameMarker != null && !s.NameMarker.IsDestroyed) s.NameMarker.Kill();
         }
         [ChatCommand("wanted")]
         private void CmdW(BasePlayer p, string c, string[] a)
@@ -228,7 +304,7 @@ namespace Oxide.Plugins
             }, WantedUI + ".Status");
             ui.Add(new CuiLabel
             {
-                Text = { Text = "!  ПОЛИЦЕЙСКИЙ РОЗЫСК", FontSize = 10, Align = TextAnchor.MiddleLeft, Color = "1 0.35 0.38 1" },
+                Text = { Text = "!  ПОГОНЯ ЗА " + p.displayName.ToUpperInvariant(), FontSize = 10, Align = TextAnchor.MiddleLeft, Color = "1 0.35 0.38 1" },
                 RectTransform = { AnchorMin = "0.06 0.53", AnchorMax = "0.98 0.98" }
             }, WantedUI + ".Status");
             ui.Add(new CuiLabel
@@ -1269,13 +1345,50 @@ namespace Oxide.Plugins
         private float GetZoneMeters(int stars) { return 90f + stars * 35f; }
         private void SetSearchZone(Vector3 pos, WantedState s)
         {
+            if (s == null) return;
             s.SearchPos = pos;
             float meters = GetZoneMeters(s.Stars);
             float worldScale = Mathf.Max(1f, World.Size / 1000f);
             float mapRadiusFor75m = (Mathf.Sqrt(100f / 6f) * 0.5f) / worldScale;
             float mapRad = Mathf.Clamp(mapRadiusFor75m * (meters / 75f), 0.01f, 5f);
-            if (s.Zone == null || s.Zone.IsDestroyed) { s.Zone = GameManager.server.CreateEntity("assets/prefabs/tools/map/genericradiusmarker.prefab", s.SearchPos, Quaternion.identity) as MapMarkerGenericRadius; if (s.Zone != null) { s.Zone.alpha = 0.55f; s.Zone.color1 = Color.red; s.Zone.color2 = Color.black; s.Zone.radius = mapRad; s.Zone.Spawn(); } }
-            if (s.Zone != null) { s.Zone.radius = mapRad; s.Zone.transform.position = s.SearchPos; s.Zone.SendUpdate(); }
+            if (s.Zone == null || s.Zone.IsDestroyed)
+            {
+                s.Zone = GameManager.server.CreateEntity("assets/prefabs/tools/map/genericradiusmarker.prefab", s.SearchPos, Quaternion.identity) as MapMarkerGenericRadius;
+                if (s.Zone != null)
+                {
+                    s.Zone.enableSaving = false;
+                    s.Zone.alpha = 0.75f;
+                    s.Zone.color1 = Color.red;
+                    s.Zone.color2 = Color.black;
+                    s.Zone.radius = mapRad;
+                    s.Zone.Spawn();
+                }
+            }
+            if (s.Zone != null)
+            {
+                s.Zone.radius = mapRad;
+                s.Zone.transform.position = s.SearchPos;
+                s.Zone.SendUpdate();
+            }
+
+            BasePlayer target = s.TargetId == 0UL ? null : BasePlayer.FindByID(s.TargetId);
+            if (s.NameMarker == null || s.NameMarker.IsDestroyed)
+            {
+                s.NameMarker = GameManager.server.CreateEntity("assets/prefabs/deployable/vendingmachine/vending_mapmarker.prefab",
+                    s.SearchPos, Quaternion.identity) as VendingMachineMapMarker;
+                if (s.NameMarker != null)
+                {
+                    s.NameMarker.enableSaving = false;
+                    s.NameMarker.Spawn();
+                }
+            }
+            if (s.NameMarker != null)
+            {
+                s.NameMarker.markerShopName = "ПОГОНЯ ЗА " +
+                    (target == null ? "ИГРОКОМ" : target.displayName.ToUpperInvariant());
+                s.NameMarker.transform.position = s.SearchPos;
+                s.NameMarker.SendNetworkUpdate();
+            }
         }
         private void RestoreDestroyedVehicleCrewPhysics(HumanNPC bot, Vector3 inheritedVelocity)
         {
