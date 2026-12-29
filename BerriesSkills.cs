@@ -771,6 +771,39 @@ private static int GetSkillMaxRank(string id)
             DrawUI(player, false);
         }
 
+        private void AddTreeConnector(CuiElementContainer ui, string parent, SkillNode from, SkillNode to, float fade)
+        {
+            float fromX = from.X + CardWidth * 0.5f;
+            float toX = to.X + CardWidth * 0.5f;
+            float fromBottom = from.Y + CardHeight;
+            float toTop = to.Y;
+            if (toTop <= fromBottom) return;
+            float midY = fromBottom + (toTop - fromBottom) * 0.5f;
+            const float lineWidth = 0.006f;
+            string color = "0.66 0.10 0.19 0.92";
+            string fx = fromX.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+            string tx = toX.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+            string left = Mathf.Min(fromX, toX).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+            string right = Mathf.Max(fromX, toX).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+            ui.Add(new CuiPanel
+            {
+                Image = { Color = color, FadeIn = fade },
+                RectTransform = { AnchorMin = fx + " 1", AnchorMax = (fromX + lineWidth).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1", OffsetMin = "0 -" + midY.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), OffsetMax = "0 -" + fromBottom.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) }
+            }, parent, SkillUI + "_LineV1_" + from.Id + "_" + to.Id);
+            if (Mathf.Abs(fromX - toX) > 0.002f)
+            {
+                ui.Add(new CuiPanel
+                {
+                    Image = { Color = color, FadeIn = fade },
+                    RectTransform = { AnchorMin = left + " 1", AnchorMax = right + " 1", OffsetMin = "0 -" + (midY + 2f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), OffsetMax = "0 -" + (midY - 2f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) }
+                }, parent, SkillUI + "_LineH_" + from.Id + "_" + to.Id);
+            }
+            ui.Add(new CuiPanel
+            {
+                Image = { Color = color, FadeIn = fade },
+                RectTransform = { AnchorMin = tx + " 1", AnchorMax = (toX + lineWidth).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1", OffsetMin = "0 -" + toTop.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), OffsetMax = "0 -" + midY.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) }
+            }, parent, SkillUI + "_LineV2_" + from.Id + "_" + to.Id);
+        }
         private void DrawUI(BasePlayer player, bool animate)
         {
             if (player == null || !player.IsConnected) return;
@@ -884,7 +917,7 @@ private static int GetSkillMaxRank(string id)
             }, SkillUI + "_Main");
 
             string scrollId = SkillUI + "_Scroll";
-            const int contentHeight = 1810;
+            const int contentHeight = 1380;
             ui.Add(new CuiElement
             {
                 Name = scrollId,
@@ -922,57 +955,18 @@ private static int GetSkillMaxRank(string id)
             });
 
             string contentId = scrollId + "___Content";
-            string[] branchNames =
+            ui.Add(new CuiLabel
             {
-                "ОСНОВНАЯ СПЕЦИАЛИЗАЦИЯ",
-                "ТАКТИЧЕСКАЯ ВЕТКА",
-                "ПОДДЕРЖКА",
-                "ПРОФЕССИОНАЛЬНАЯ ВЕТКА",
-                "МАСТЕРСКАЯ ВЕТКА"
-            };
-            int[] branchCounts = { 5, 3, 4, 2, 6 };
-            int[] branchColumns = { 0, 1, 0, 1, 1 };
-            int[] columnTop = { 0, 0 };
+                Text = { Text = "<color=#FF304D>СТАРТ</color>  →  РАЗВИЛКИ  →  СПЕЦИАЛИЗАЦИЯ", FontSize = 11, Align = TextAnchor.MiddleCenter, Color = "0.82 0.84 0.89 1" },
+                RectTransform = { AnchorMin = "0.02 1", AnchorMax = "0.98 1", OffsetMin = "0 -26", OffsetMax = "0 -2" }
+            }, contentId);
 
-            for (int branch = 0; branch < branchCounts.Length; branch++)
+            // Draw the real parent-child connections first, below the skill cards.
+            foreach (SkillNode child in nodes)
             {
-                int column = branchColumns[branch];
-                float x = column == 0 ? 0.025f : 0.515f;
-                int top = columnTop[column];
-
-                ui.Add(new CuiLabel
-                {
-                    Text =
-                    {
-                        Text = "<color=#FF304D>" + (branch + 1).ToString("00") + "</color>  " + branchNames[branch] +
-                               "  <color=#777D89>• " + branchCounts[branch] + " НАВЫКОВ</color>",
-                        FontSize = 12,
-                        Align = TextAnchor.MiddleLeft,
-                        Color = "0.92 0.93 0.96 1"
-                    },
-                    RectTransform =
-                    {
-                        AnchorMin = x.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1",
-                        AnchorMax = (x + CardWidth).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1",
-                        OffsetMin = "0 -" + (top + 31),
-                        OffsetMax = "0 -" + top
-                    }
-                }, contentId);
-
-                // A vertical rail visually connects each independent branch without forming a pyramid.
-                ui.Add(new CuiPanel
-                {
-                    Image = { Color = "0.45 0.08 0.13 0.8" },
-                    RectTransform =
-                    {
-                        AnchorMin = (x + 0.006f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1",
-                        AnchorMax = (x + 0.009f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1",
-                        OffsetMin = "0 -" + (top + 38 + branchCounts[branch] * (CardHeight + CardGap)),
-                        OffsetMax = "0 -" + (top + 34)
-                    }
-                }, contentId);
-
-                columnTop[column] += 36 + branchCounts[branch] * (int)(CardHeight + CardGap) + 26;
+                if (string.IsNullOrEmpty(child.ParentId)) continue;
+                SkillNode parentNode = nodes.Find(n => n.Id == child.ParentId);
+                if (parentNode != null) AddTreeConnector(ui, contentId, parentNode, child, fade);
             }
 
             foreach (SkillNode node in nodes)
