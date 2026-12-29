@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesSkills", "HyperX", "7.1.0-beta4")]
+    [Info("BerriesSkills", "HyperX", "7.1.0-beta5")]
     public class BerriesSkills : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1390,7 +1390,7 @@ private static int GetSkillMaxRank(string id)
                 float reduction = GetSkill(uid, "def") * 0.10f
                     + GetSkill(uid, "def_fortress") * 0.07f
                     + GetSkill(uid, "def_guard") * 0.06f;
-                if (info.damageTypes.Get(DamageType.Bullet) > 0f)
+                if (info.damageTypes.Get(Rust.DamageType.Bullet) > 0f)
                     reduction += GetSkill(uid, "def_shell") * 0.08f + GetSkill(uid, "thorns_counter") * 0.05f;
                 if (victim.health < 40f)
                     reduction += GetSkill(uid, "health_resilience") * 0.08f
@@ -1438,7 +1438,7 @@ private static int GetSkillMaxRank(string id)
             }
 
             if (victim != null && victim.userID.IsSteamId() &&
-                info.damageTypes.Get(DamageType.Radiation) > 0f && victim.metabolism != null)
+                info.damageTypes.Get(Rust.DamageType.Radiation) > 0f && victim.metabolism != null)
             {
                 int radRank = GetSkill(victim.userID, "rad") + GetSkill(victim.userID, "rad_filter")
                     + GetSkill(victim.userID, "rad_master") + GetSkill(victim.userID, "rad_filter_2")
