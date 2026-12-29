@@ -4,10 +4,11 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta1")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta2")]
     public class BerriesWanted : RustPlugin
     {
         private const string WantedUI = "Berries_Wanted_UI";
+        private const int MaxActiveWantedVehicles = 6;
         // Use explicit game prefabs. Do not infer NPC roles from whichever scientists happen to exist at server startup.
         private const string RoadScientistPrefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_roam.prefab";
         private const string OilRigScientistPrefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_oilrig.prefab";
@@ -824,6 +825,17 @@ namespace Oxide.Plugins
                     SpawnCar(s, p, farPos, 6);
                 }
             }
+
+            // Reinforcement waves now send a second ground vehicle on 3, 4 and 6 stars.
+            // At 5 stars the normal wave is helicopter-only, so add one tier-4 patrol car.
+            // Use a different spawn direction so both vehicles do not appear on the same road point.
+            if (wave && s.Stars >= 3 && s.Squad.Count < 64)
+            {
+                int extraTier = s.Stars == 5 ? 4 : s.Stars;
+                Vector3 extraDir = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward;
+                Vector3 extraPos = GetGroundPos(p.transform.position + extraDir * UnityEngine.Random.Range(280f, 360f));
+                SpawnCar(s, p, extraPos, extraTier);
+            }
         }
         private void DressSci(HumanNPC npc, int tier, bool isDriver)
         {
@@ -933,9 +945,28 @@ namespace Oxide.Plugins
                 Puts($"[BerriesWanted v39.1] Native crew mount result: {cv.MountSuccesses}/{cv.WantedCrew}; failed={cv.MountFailures}.");
         }
 
+        private int CountActiveWantedVehicles(WantedState s)
+        {
+            if (s == null || s.Cars == null) return 0;
+            int count = 0;
+            for (int i = 0; i < s.Cars.Count; i++)
+            {
+                var chase = s.Cars[i];
+                if (chase != null && chase.Veh != null && !chase.Veh.IsDestroyed)
+                    count++;
+            }
+            return count;
+        }
+
         private void SpawnCar(WantedState s, BasePlayer target, Vector3 pos, int tier)
         {
-            if (tier == 5) return;
+            if (tier == 5 || s == null || target == null || s.Squad.Count >= 64) return;
+            int activeVehicles = CountActiveWantedVehicles(s);
+            if (activeVehicles >= MaxActiveWantedVehicles)
+            {
+                Puts($"[BerriesWanted v39.1][VEHICLE_CAP] active={activeVehicles}/{MaxActiveWantedVehicles}; tier={tier} reinforcement skipped.");
+                return;
+            }
             BaseVehicle veh = null;
             if (tier == 2)
             {
