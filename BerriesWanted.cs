@@ -1615,13 +1615,16 @@ namespace Oxide.Plugins
                 float escapeRadius = GetZoneMeters(s.Stars);
                 float dist = GetHorizontalDistance(p.transform.position, s.SearchPos);
                 bool inBase = p.GetBuildingPrivilege() != null && p.GetBuildingPrivilege().IsAuthed(p);
-                if (dist > escapeRadius || inBase)
+                bool respondersNearby = HasNearbyWantedResponders(s, p, 220f);
+                if (!respondersNearby || inBase)
                 {
                     s.HideTimer += 1f;
                     float need = inBase ? 12f : 16f;
                     if (now >= s.NextUiUpdate)
                     {
-                        DrawStars(p, s.Stars, inBase ? "УКРЫТИЕ В БАЗЕ..." : $"ВНЕ ЗОНЫ ({Mathf.RoundToInt(dist)}/{Mathf.RoundToInt(escapeRadius)}м)", s.HideTimer / need);
+                        string hideStatus = inBase ? "УКРЫТИЕ В БАЗЕ..." :
+                            "ПРЕСЛЕДОВАТЕЛЕЙ РЯДОМ НЕТ — " + Mathf.CeilToInt(Mathf.Max(0f, need - s.HideTimer)) + "с";
+                        DrawStars(p, s.Stars, hideStatus, s.HideTimer / need);
                         s.NextUiUpdate = now + 2f;
                     }
                     if (s.HideTimer >= need)
@@ -1649,12 +1652,13 @@ namespace Oxide.Plugins
                     s.HideTimer = 0f;
                     if (now >= s.NextZoneUpdate)
                     {
-                        SetSearchZone(Vector3.Lerp(s.SearchPos, p.transform.position, 0.55f), s);
-                        s.NextZoneUpdate = now + 3f;
+                        // The map marker follows the live chase; escape progress is independent from this radius.
+                        SetSearchZone(p.transform.position, s);
+                        s.NextZoneUpdate = now + 1f;
                     }
                     if (now >= s.NextUiUpdate)
                     {
-                        DrawStars(p, s.Stars, $"В ЗОНЕ ПОИСКА ({Mathf.RoundToInt(dist)}/{Mathf.RoundToInt(escapeRadius)}м)", 0f);
+                        DrawStars(p, s.Stars, "ПРЕСЛЕДОВАТЕЛИ ОБНАРУЖЕНЫ • " + Mathf.RoundToInt(escapeRadius) + "м", 0f);
                         s.NextUiUpdate = now + 2f;
                     }
                     if (now >= s.NextWave)
