@@ -1610,7 +1610,7 @@ namespace Oxide.Plugins
                     Effect.server.Run("assets/prefabs/ammo/rocket/rocket_explosion.prefab", e.transform.position + Vector3.up);
             }
             if (info == null) return; var p = info.InitiatorPlayer; if (p == null || !p.userID.IsSteamId()) return; var s = GetSt(p.userID);
-            if (e is PatrolHelicopter || e is CH47Helicopter)
+            if (e is PatrolHelicopter || e is CH47Helicopter || e is AttackHelicopter)
             {
                 s.Kills += 5;
                 ApplyKillWanted(p, s);
@@ -2079,6 +2079,7 @@ namespace Oxide.Plugins
                     record.Pilot = CreateAirScientist(state, target, mounts[0].transform.position, 300f, true);
                     if (record.Pilot != null)
                     {
+                        if (!record.Crew.Contains(record.Pilot)) record.Crew.Add(record.Pilot);
                         mounts[0].AttemptMount(record.Pilot);
                         timer.Once(0.2f, () => FinishChinookSeatMount(record, mounts[0], record.Pilot, true, 0));
                     }
@@ -2097,6 +2098,7 @@ namespace Oxide.Plugins
                     record.Gunner = CreateAirScientist(state, target, mounts[1].transform.position, 250f, false);
                     if (record.Gunner != null)
                     {
+                        if (!record.Crew.Contains(record.Gunner)) record.Crew.Add(record.Gunner);
                         mounts[1].AttemptMount(record.Gunner);
                         timer.Once(0.2f, () => FinishChinookSeatMount(record, mounts[1], record.Gunner, false, 0));
                     }
@@ -2194,9 +2196,7 @@ namespace Oxide.Plugins
                 return;
             }
 
-            rocket.OwnerID = gunner.userID;
-            // Rust's projectile InitializeVelocity expects a normalized direction multiplier.
-            // Rocket HV already carries its own faster projectile behaviour than a standard rocket.
+            // OwnerID 1337 prevents the spawned projectile being re-processed by spawn hooks.
             rocket.OwnerID = 1337UL;
             rocket.SendMessage("InitializeVelocity", direction * 1f);
             rocket.Spawn();
@@ -2228,8 +2228,15 @@ namespace Oxide.Plugins
             followPoint.y = Mathf.Max(targetPosition.y + 55f, terrain + 58f);
 
             Rigidbody body = heli.Vehicle.GetComponent<Rigidbody>();
-            if (body != null && !body.isKinematic)
+            if (body != null)
             {
+                // Spawned AttackHelicopters can start kinematic on the server.
+                // This plugin owns their autopilot, so their physics must be active.
+                if (body.isKinematic) body.isKinematic = false;
+                body.useGravity = true;
+                body.drag = 1.25f;
+                body.angularDrag = 2.0f;
+
                 Vector3 toPoint = followPoint - heli.Vehicle.transform.position;
                 float distance = toPoint.magnitude;
                 Vector3 desiredDirection = distance > 0.1f ? toPoint / distance : heli.Vehicle.transform.forward;
@@ -2342,8 +2349,9 @@ namespace Oxide.Plugins
                     record.State = 2;
                     record.StateTimer = 0f;
                     SetChinookHoverHeight(record.AiController, 42f);
+                    SetChinookHoverHeight(record.AiController, 8f);
                     InvokeChinookVectorMethod(record.AiController,
-                        new[] { "SetDestination", "SetLandingTarget", "SetTargetPosition" }, rig + Vector3.up * 55f);
+                        new[] { "SetLandingTarget", "SetDestination", "SetTargetPosition" }, rig + Vector3.up * 10f);
                     Puts("[BerriesWanted][CH47_RETURN_NO_TARGET] destination=" + rigName);
                 }
                 else return;
@@ -2397,8 +2405,9 @@ namespace Oxide.Plugins
                         record.State = 2;
                         record.StateTimer = 0f;
                         SetChinookHoverHeight(record.AiController, 48f);
+                        SetChinookHoverHeight(record.AiController, 8f);
                         bool departure = InvokeChinookVectorMethod(record.AiController,
-                            new[] { "SetDestination", "SetLandingTarget", "SetTargetPosition" }, rig + Vector3.up * 55f);
+                            new[] { "SetLandingTarget", "SetDestination", "SetTargetPosition" }, rig + Vector3.up * 10f);
                         Puts("[BerriesWanted][CH47_PILOT_DEPARTURE_100] destination=" + rigName +
                             " aiCommand=" + departure);
                     }
@@ -2415,14 +2424,15 @@ namespace Oxide.Plugins
                 if (destination == Vector3.zero) return;
                 if (now >= record.StateTimer)
                 {
+                    SetChinookHoverHeight(record.AiController, 8f);
                     bool commanded = InvokeChinookVectorMethod(record.AiController,
-                        new[] { "SetDestination", "SetLandingTarget", "SetTargetPosition" }, destination + Vector3.up * 55f);
+                        new[] { "SetLandingTarget", "SetDestination", "SetTargetPosition" }, destination + Vector3.up * 10f);
                     record.StateTimer = now + 3f;
                     if (!commanded)
                         Puts("[BerriesWanted][CH47_AI_DESTINATION_METHOD_MISSING] Tried SetDestination/SetLandingTarget/SetTargetPosition.");
                 }
                 if (GetHorizontalDistance(heli.transform.position, destination) <= 22f &&
-                    Mathf.Abs(heli.transform.position.y - destination.y) <= 35f)
+                    Mathf.Abs(heli.transform.position.y - destination.y) <= 22f)
                     FinishChinookAtOilRig(state, record);
             }
 
