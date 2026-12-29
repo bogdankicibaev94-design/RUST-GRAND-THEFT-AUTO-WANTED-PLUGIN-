@@ -1955,11 +1955,27 @@ namespace Oxide.Plugins
             return null;
         }
 
+        private StorageContainer GetWantedAircraftFuelContainer(BaseVehicle vehicle)
+        {
+            if (vehicle == null || vehicle.IsDestroyed) return null;
+            IFuelSystem fuelSystem = null;
+            AttackHelicopter attackVehicle = vehicle as AttackHelicopter;
+            if (attackVehicle != null)
+                fuelSystem = attackVehicle.GetFuelSystem();
+            else
+            {
+                ScrapTransportHelicopter cargo = vehicle as ScrapTransportHelicopter;
+                if (cargo != null) fuelSystem = cargo.GetFuelSystem();
+            }
+
+            EntityFuelSystem fullFuelSystem = fuelSystem as EntityFuelSystem;
+            return fullFuelSystem == null ? null : fullFuelSystem.GetFuelContainer();
+        }
+
         private void StartWantedAircraftEngine(BaseVehicle vehicle, string aircraftName, int retry)
         {
             if (vehicle == null || vehicle.IsDestroyed) return;
-            EntityFuelSystem fuelSystem = vehicle.GetFuelSystem() as EntityFuelSystem;
-            StorageContainer fuelContainer = fuelSystem == null ? null : fuelSystem.GetFuelContainer();
+            StorageContainer fuelContainer = GetWantedAircraftFuelContainer(vehicle);
             if (fuelContainer == null || fuelContainer.inventory == null)
             {
                 if (retry < 8) { timer.Once(0.5f, () => StartWantedAircraftEngine(vehicle, aircraftName, retry + 1)); return; }
