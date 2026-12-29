@@ -1651,9 +1651,16 @@ namespace Oxide.Plugins
                 if (s.Stars == 0) continue;
                 float now = Time.realtimeSinceStartup;
                 float escapeRadius = GetZoneMeters(s.Stars);
-                float dist = GetHorizontalDistance(p.transform.position, s.SearchPos);
                 bool inBase = p.GetBuildingPrivilege() != null && p.GetBuildingPrivilege().IsAuthed(p);
                 bool respondersNearby = HasNearbyWantedResponders(s, p, 220f);
+
+                // Keep the search circle and the named shop marker centered on the moving target,
+                // even while the target is escaping and the wanted timer is counting down.
+                if (now >= s.NextZoneUpdate)
+                {
+                    SetSearchZone(p.transform.position, s);
+                    s.NextZoneUpdate = now + 1f;
+                }
                 if (!respondersNearby || inBase)
                 {
                     s.HideTimer += 1f;
@@ -1688,12 +1695,6 @@ namespace Oxide.Plugins
                 else
                 {
                     s.HideTimer = 0f;
-                    if (now >= s.NextZoneUpdate)
-                    {
-                        // The map marker follows the live chase; escape progress is independent from this radius.
-                        SetSearchZone(p.transform.position, s);
-                        s.NextZoneUpdate = now + 1f;
-                    }
                     if (now >= s.NextUiUpdate)
                     {
                         DrawStars(p, s.Stars, "ПРЕСЛЕДОВАТЕЛИ ОБНАРУЖЕНЫ • " + Mathf.RoundToInt(escapeRadius) + "м", 0f);
@@ -1858,19 +1859,35 @@ namespace Oxide.Plugins
             Vector3 spawn = GetAirSpawnPosition(target, 68f, UnityEngine.Random.Range(115f, 165f));
             Quaternion rotation = Quaternion.LookRotation(
                 new Vector3(target.transform.position.x - spawn.x, 0f, target.transform.position.z - spawn.z).normalized);
-            BaseEntity created = GameManager.server.CreateEntity(AttackHeliPrefab, spawn, rotation, false);
-            BaseVehicle vehicle = created as BaseVehicle;
-            if (vehicle == null)
+            BaseEntity created = GameManager.server.CreateEntity(AttackHeliPrefab, spawn, rotation, true);
+            AttackHelicopter attackVehicle = created as AttackHelicopter;
+            BaseVehicle vehicle = attackVehicle as BaseVehicle;
+            if (attackVehicle == null || vehicle == null)
             {
                 if (created != null && !created.IsDestroyed) created.Kill();
-                PrintError("[BerriesWanted][ATTACK_HELI_CREATE_FAILED] Attack Helicopter prefab is not a BaseVehicle on this server build.");
+                PrintError("[BerriesWanted][ATTACK_HELI_CREATE_FAILED] The attack helicopter prefab did not create an AttackHelicopter.");
                 return;
             }
 
-            vehicle.enableSaving = false;
-            vehicle.Spawn();
-            vehicle.InitializeHealth(1800f, 1800f);
-            vehicle.SendNetworkUpdateImmediate();
+            attackVehicle.enableSaving = false;
+            attackVehicle.Spawn();
+            attackVehicle.InitializeHealth(1800f, 1800f);
+            attackVehicle.liftFraction = 0.33f;
+
+            // Fill the native fuel tank and start the engine so the rotors/audio and lift are active.
+            StorageContainer fuelContainer = attackVehicle.GetFuelSystem() == null
+                ? null : attackVehicle.GetFuelSystem().GetFuelContainer();
+            if (fuelContainer != null && fuelContainer.inventory != null && fuelContainer.allowedItem != null)
+            {
+                int fuelAmount = Mathf.Min(250, fuelContainer.allowedItem.stackable);
+                if (fuelAmount > 0)
+                    fuelContainer.inventory.AddItem(fuelContainer.allowedItem, fuelAmount);
+                fuelContainer.inventory.MarkDirty();
+            }
+            if (attackVehicle.engineController != null)
+                attackVehicle.engineController.FinishStartingEngine();
+
+            attackVehicle.SendNetworkUpdateImmediate();
             state.Squad.Add(vehicle);
 
             WantedAttackHeli record = new WantedAttackHeli
@@ -2178,12 +2195,13 @@ namespace Oxide.Plugins
             }
 
             rocket.OwnerID = gunner.userID;
-            float speed = incendiary ? 75f : 115f;
-            rocket.SendMessage("InitializeVelocity", direction * speed, SendMessageOptions.DontRequireReceiver);
+            // Rust's projectile InitializeVelocity expects a normalized direction multiplier.
+            // Rocket HV already carries its own faster projectile behaviour than a standard rocket.
+            rocket.OwnerID = 1337UL;
+            rocket.SendMessage("InitializeVelocity", direction * 1f);
             rocket.Spawn();
-            rocket.SendMessage("RPCFire", SendMessageOptions.DontRequireReceiver);
             Puts("[BerriesWanted][ATTACK_HELI_ROCKET] type=" + (incendiary ? "INCENDIARY" : "HV") +
-                " chance=10/90 salvo=" + (salvoIndex + 1) + " speed=" + speed.ToString("0"));
+                " chance=10/90 salvo=" + (salvoIndex + 1));
         }
 
         private void TickAttackHelicopter(WantedAttackHeli heli, float now)
@@ -2221,8 +2239,18 @@ namespace Oxide.Plugins
                 if (Physics.SphereCast(heli.Vehicle.transform.position, 4.5f, desiredDirection, out hit,
                     32f, obstacleMask, QueryTriggerInteraction.Ignore))
                 {
-                    Vector3 steer = Vector3.ProjectOnPlane(desiredDirection, hit.normal) + Vector3.up * 0.85f;
-                    if (steer.sqrMagnitude > 0.01f) desiredDirection = steer.normalized;
+                    // Mostly avoid obstacles, but allow a rare imperfect correction so the chase
+                    // does not look like the aircraft is on invisible rails.
+                    if (UnityEngine.Random.Range(0, 1000) >= 8)
+                    {
+                        Vector3 steer = Vector3.ProjectOnPlane(desiredDirection, hit.normal) + Vector3.up * 0.85f;
+                        if (steer.sqrMagnitude > 0.01f) desiredDirection = steer.normalized;
+                    }
+                    else
+                    {
+                        Puts("[BerriesWanted][ATTACK_HELI_NEAR_MISS] obstacle=" +
+                            (hit.collider == null ? "unknown" : hit.collider.name));
+                    }
                 }
 
                 float speed = Mathf.Clamp(18f + distance * 0.12f, 18f, 34f);
@@ -2393,8 +2421,8 @@ namespace Oxide.Plugins
                     if (!commanded)
                         Puts("[BerriesWanted][CH47_AI_DESTINATION_METHOD_MISSING] Tried SetDestination/SetLandingTarget/SetTargetPosition.");
                 }
-                if (GetHorizontalDistance(heli.transform.position, destination) <= 42f &&
-                    Mathf.Abs(heli.transform.position.y - destination.y) <= 75f)
+                if (GetHorizontalDistance(heli.transform.position, destination) <= 22f &&
+                    Mathf.Abs(heli.transform.position.y - destination.y) <= 35f)
                     FinishChinookAtOilRig(state, record);
             }
 
