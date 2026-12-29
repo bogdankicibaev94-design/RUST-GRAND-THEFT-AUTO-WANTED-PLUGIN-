@@ -55,7 +55,7 @@ namespace Oxide.Plugins
  * 
  */
 
-    [Info("BerriesAdminOP", "HyperX", "27.5.0-beta2")]
+    [Info("BerriesAdminOP", "HyperX", "27.5.0-beta3")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
