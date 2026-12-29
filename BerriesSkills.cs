@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesSkills", "HyperX", "7.1.0-beta3")]
+    [Info("BerriesSkills", "HyperX", "7.1.0-beta4")]
     public class BerriesSkills : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1128,7 +1128,7 @@ private static int GetSkillMaxRank(string id)
                     else if (GetHorizontalDistance(previousPosition, currentPosition) >= 25f)
                     {
                         _vehicleTravelPositions[uid] = currentPosition;
-                        float now = Time.realtimeSinceStartup;
+                        float now = UnityEngine.Time.realtimeSinceStartup;
                         float lastXp;
                         if (!_vehicleTravelXpCooldown.TryGetValue(uid, out lastXp) || now - lastXp >= 60f)
                         {
@@ -1540,7 +1540,7 @@ private static int GetSkillMaxRank(string id)
             if (field != null && field.FieldType == typeof(float) && !field.IsInitOnly)
             {
                 float endTime = (float)field.GetValue(task);
-                float now = Time.realtimeSinceStartup;
+                float now = UnityEngine.Time.realtimeSinceStartup;
                 if (endTime > now)
                     field.SetValue(task, now + (endTime - now) * (1f - reduction));
                 return;
@@ -1550,7 +1550,7 @@ private static int GetSkillMaxRank(string id)
             if (property != null && property.CanRead && property.CanWrite && property.PropertyType == typeof(float))
             {
                 float endTime = (float)property.GetValue(task, null);
-                float now = Time.realtimeSinceStartup;
+                float now = UnityEngine.Time.realtimeSinceStartup;
                 if (endTime > now)
                     property.SetValue(task, now + (endTime - now) * (1f - reduction), null);
             }
@@ -1611,7 +1611,7 @@ private static int GetSkillMaxRank(string id)
                     + GetSkill(uid, "veh_route") * 4f;
             if (xp > 0f)
             {
-                float now = Time.realtimeSinceStartup;
+                float now = UnityEngine.Time.realtimeSinceStartup;
                 float last;
                 if (!_mountXpCooldown.TryGetValue(uid, out last) || now - last >= 120f)
                 {
