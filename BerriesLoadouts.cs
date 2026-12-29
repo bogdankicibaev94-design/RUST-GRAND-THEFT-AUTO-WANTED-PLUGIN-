@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Oxide.Core;
 using Oxide.Game.Rust.Cui;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Oxide.Plugins
 {
@@ -189,6 +190,7 @@ namespace Oxide.Plugins
                         Color = "1 1 1 1",
                         CharsLimit = 32,
                         IsPassword = false,
+                        NeedsKeyboard = true,
                         Command = "berriesloadouts.name"
                     },
                     new CuiRectTransformComponent
@@ -249,7 +251,7 @@ namespace Oxide.Plugins
                 }
             });
 
-            string scrollContent = UiName + ".Scroll___Content";
+            string scrollContent = UiName + ".Scroll";
             var playerData = GetPlayerData(player.userID, false);
             for (int slot = 1; slot <= SlotCount; slot++)
             {
