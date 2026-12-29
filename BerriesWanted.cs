@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta13")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta14")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1512,11 +1512,13 @@ namespace Oxide.Plugins
             else if (prefabName.Contains("oilrig")) division = "NAVAL";
 
             timer.Once(0.75f, () => ApplyScientistLoadout(npc, division, preset, 0));
-            if (tier >= 3)
-            {
-                int attachmentRoll = UnityEngine.Random.Range(0, 100);
-                timer.Once(1.0f, () => ApplyWantedWeaponMods(npc, tier, attachmentRoll, 0));
-            }
+        }
+
+        private void ScheduleWantedWeaponMods(HumanNPC npc, int tier)
+        {
+            if (npc == null || npc.IsDestroyed || npc.IsDead() || tier < 3) return;
+            int attachmentRoll = UnityEngine.Random.Range(0, 100);
+            timer.Once(1.0f, () => ApplyWantedWeaponMods(npc, tier, attachmentRoll, 0));
         }
 
         private void ApplyScientistLoadout(HumanNPC npc, string division, int preset, int retry)
@@ -1963,7 +1965,8 @@ namespace Oxide.Plugins
                     float hp = tier == 6 ? 300f : (tier == 4 ? 150f : 120f);
                     bot.InitializeHealth(hp, hp);
                     DressSci(bot, tier, seat.IsDriver);
-
+                    // Weapon attachments are independent from clothing, so 6-star heavy scientists also receive them.
+                    ScheduleWantedWeaponMods(bot, tier);
 
                     cv.PendingMounts++;
                     timer.Once(0.1f, () => FinishCrewMount(cv, s, veh, mount, bot, seat.IsDriver, 0));
@@ -1995,6 +1998,7 @@ namespace Oxide.Plugins
             RegisterWantedNpc(npc);
             npc.InitializeHealth(hp, hp);
             DressSci(npc, tier, isDriver);
+            ScheduleWantedWeaponMods(npc, tier);
 
             s.Squad.Add(npc);
             timer.Once(0.35f, () => ActivateWantedNpcNavigation(npc, target, "FOOT_SPAWN"));
