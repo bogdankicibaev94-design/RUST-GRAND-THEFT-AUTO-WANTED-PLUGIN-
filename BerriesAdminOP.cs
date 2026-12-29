@@ -993,15 +993,24 @@ namespace Oxide.Plugins
             };
 
             btns[5] = GetChaosActionNames().Concat(new[] { "ОЧИСТИТЬ СОЗДАННОЕ" }).ToArray();
-            btns = btns.Concat(new[] { new[] {
-                "СОХРАНИТЬ МИР", "СВОДКА СЕРВЕРА", "СПИСОК ИГРОКОВ", "ВЫЛЕЧИТЬ ВСЕХ",
-                "ВОССТАНОВИТЬ ГОЛОД И ВОДУ", "УБРАТЬ РАДИАЦИЮ У ВСЕХ", "НОРМАЛЬНОЕ ВРЕМЯ 12:00",
-                "ЯСНАЯ ПОГОДА", "СТАНДАРТНАЯ ГРАВИТАЦИЯ", "ПЕРЕЗАГРУЗИТЬ BERRIES WANTED",
-                "ПЕРЕЗАГРУЗИТЬ BERRIES SKINS", "ПЕРЕЗАГРУЗИТЬ BERRIES CORE", "ПЕРЕЗАГРУЗИТЬ BERRIES SKILLS",
-                "ПЕРЕЗАГРУЗИТЬ BERRIES KITS", "ПЕРЕЗАГРУЗИТЬ BERRIES LOADOUTS",
-                "ПЕРЕЗАГРУЗИТЬ BERRIES RACING CARS", "УДАЛИТЬ ОБЪЕКТЫ OP (БЕЗ АПОКАЛИПСИСА)",
-                "ОЧИСТИТЬ ВСЁ СОЗДАННОЕ OP"
-            } }).ToArray();
+            // Вкладки 12 (диагностика) и 13 (сохранённые постройки) имеют отдельную
+            // отрисовку выше. Оставляем для них служебные слоты, чтобы индекс массива
+            // совпадал с индексом вкладки; раздел "Управление" находится на индексе 14.
+            btns = btns.Concat(new[]
+            {
+                new string[18],
+                new string[18],
+                new[]
+                {
+                    "СОХРАНИТЬ МИР", "СВОДКА СЕРВЕРА", "СПИСОК ИГРОКОВ", "ВЫЛЕЧИТЬ ВСЕХ",
+                    "ВОССТАНОВИТЬ ГОЛОД И ВОДУ", "УБРАТЬ РАДИАЦИЮ У ВСЕХ", "НОРМАЛЬНОЕ ВРЕМЯ 12:00",
+                    "ЯСНАЯ ПОГОДА", "СТАНДАРТНАЯ ГРАВИТАЦИЯ", "ПЕРЕЗАГРУЗИТЬ BERRIES WANTED",
+                    "ПЕРЕЗАГРУЗИТЬ BERRIES SKINS", "ПЕРЕЗАГРУЗИТЬ BERRIES CORE", "ПЕРЕЗАГРУЗИТЬ BERRIES SKILLS",
+                    "ПЕРЕЗАГРУЗИТЬ BERRIES KITS", "ПЕРЕЗАГРУЗИТЬ BERRIES LOADOUTS",
+                    "ПЕРЕЗАГРУЗИТЬ BERRIES RACING CARS", "УДАЛИТЬ ОБЪЕКТЫ OP (БЕЗ АПОКАЛИПСИСА)",
+                    "ОЧИСТИТЬ ВСЁ СОЗДАННОЕ OP"
+                }
+            }).ToArray();
 
             bool[] cVals = { _cAmmo.Contains(p.userID), _cBreak.Contains(p.userID), _cSpeed.Contains(p.userID), _cJump.Contains(p.userID), _cDmg5.Contains(p.userID), _cDmg50.Contains(p.userID), _cFarm.Contains(p.userID), _cGhost.Contains(p.userID), _cStats.Contains(p.userID) };
             int[] visibleButtons = GetVisibleButtons(curTab);
@@ -1026,7 +1035,8 @@ namespace Oxide.Plugins
                 float x0 = contentLeft + col * (cellW + 0.012f);
                 float yTop = 0.805f - row * stepY;
                 float yBottom = yTop - cardH;
-                string label = btns[curTab][b];
+                if (b < 0 || b >= btns[curTab].Length) continue;
+                string label = btns[curTab][b] ?? "НЕИЗВЕСТНОЕ ДЕЙСТВИЕ";
                 bool enabled = curTab == 6 && b < 9 && cVals[b];
                 string cardColor = enabled ? "0.20 0.055 0.075 1" : "0.085 0.088 0.098 1";
                 if (b == 17 && curTab != 6 && curTab != 7 && curTab != 8 && curTab != 10) cardColor = "0.25 0.035 0.055 1";
