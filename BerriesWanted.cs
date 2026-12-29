@@ -23,6 +23,10 @@ namespace Oxide.Plugins
         private const string HeavyScientistPrefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_heavy.prefab";
         private const string ArcticScientistPrefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_patrol_arctic.prefab";
         private string _roadSci = RoadScientistPrefab;
+        private const string AttackHeliPrefab = "assets/content/vehicles/attackhelicopter/attackhelicopter.entity.prefab";
+        private const string ChinookPrefab = "assets/prefabs/npc/ch47/ch47scientists.entity.prefab";
+        private const string RocketHvPrefab = "assets/prefabs/ammo/rocket/rocket_hv.prefab";
+        private const string RocketFirePrefab = "assets/prefabs/ammo/rocket/rocket_fire.prefab";
         private string _rigSci = OilRigScientistPrefab;
         private string _heavySci = HeavyScientistPrefab;
         private class ChaseVeh { public BaseVehicle Veh; public BasePlayer Target; public List<HumanNPC> Crew = new List<HumanNPC>(); public HumanNPC Driver; public HumanNPC LastDriver; public bool DriverKilled; public bool DriverStays; public bool ChaseFinalApproach; public bool MountingComplete; public int State; public float StateTimer; public float NextChaseRouteTime; public int Tier; public Vector3 FleeDir; public List<Vector3> Route; public int RouteIndex; public string RouteDestination; public int PendingMounts; public int MountSuccesses; public int MountFailures; public int WantedCrew; public Vector3 LastPosition; public float SpawnedAt; public float LastMovementAt; public HashSet<HumanNPC> PendingDismounts = new HashSet<HumanNPC>(); }
@@ -48,7 +52,8 @@ namespace Oxide.Plugins
         }
         private class WantedChinook
         {
-            public CH47HelicopterAIController Controller;
+            public BaseEntity Controller;
+            public Component AiController;
             public BasePlayer Target;
             public List<HumanNPC> Crew = new List<HumanNPC>();
             public List<HumanNPC> DeckCrew = new List<HumanNPC>();
