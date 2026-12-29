@@ -1,156 +1,1091 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
+using System.Reflection;
 using Oxide.Core;
 using Oxide.Game.Rust.Cui;
 using UnityEngine;
+
 namespace Oxide.Plugins
 {
-    [Info("BerriesSkills", "HyperX", "6.1.1")]
+    [Info("BerriesSkills", "HyperX", "7.0.0-beta1")]
     public class BerriesSkills : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
         private const string SkillUI = "Berries_Skills_UI";
+        private const int SkillTabCount = 7;
+        private const int NodesPerTab = 20;
+        private const float CardWidth = 0.184f;
+        private const float CardHeight = 0.135f;
+
         private Dictionary<ulong, PlayerData> _data = new Dictionary<ulong, PlayerData>();
-        private Dictionary<ulong, int> _tab = new Dictionary<ulong, int>();
-        private class PlayerData { public int Level = 1, Points = 15; public float Xp = 0f; public Dictionary<string, int> Skills = new Dictionary<string, int>(); }
-        private class SkillNode { public string Id, ParentId, Title, Desc, ItemIcon; public int Tab, Max; public float X, Y; public SkillNode(string id, string par, int tab, float x, float y, int max, string icon, string title, string desc) { Id = id; ParentId = par; Tab = tab; X = x; Y = y; Max = max; ItemIcon = icon; Title = title; Desc = desc; } }
-        private readonly List<SkillNode> _tree = new List<SkillNode>
+        private readonly Dictionary<ulong, int> _tab = new Dictionary<ulong, int>();
+        private readonly Dictionary<ulong, float> _mountXpCooldown = new Dictionary<ulong, float>();
+        private readonly List<SkillNode> _tree = BuildSkillTree();
+
+        private class PlayerData
         {
-            new SkillNode("wood", "", 0, 0.375f, 0.61f, 3, "axe.salvaged", "ЛЕСОРУБ", "+20% к добыче дерева за уровень."),
-            new SkillNode("ore", "wood", 0, 0.14f, 0.33f, 3, "pickaxe", "ШАХТЁР", "+20% к добыче руды и камня за ур."),
-            new SkillNode("pickup", "wood", 0, 0.61f, 0.33f, 3, "wood", "СОБИРАТЕЛЬ", "+30% к подбору ресурсов с земли."),
-            new SkillNode("smelt", "ore", 0, 0.14f, 0.05f, 3, "metal.fragments", "ПЛАВИЛЬЩИК", "15% шанс авто-плавки металла."),
-            new SkillNode("sulfur", "pickup", 0, 0.61f, 0.05f, 3, "sulfur.ore", "ХИМИК", "+25% к добыче серной руды."),
-            new SkillNode("dmg", "", 1, 0.375f, 0.61f, 3, "rifle.ak", "ОХОТНИК НА РТ", "+12% урона по всем ботам и NPC."),
-            new SkillNode("crit", "dmg", 1, 0.14f, 0.33f, 3, "weapon.mod.8x.scope", "СНАЙПЕР", "12% шанс крита x1.5 по ботам."),
-            new SkillNode("boom", "dmg", 1, 0.61f, 0.33f, 3, "explosive.timed", "ПОДРЫВНИК", "+15% урона взрывчатки по базам."),
-            new SkillNode("vamp", "crit", 1, 0.14f, 0.05f, 3, "syringe.medical", "ВАМПИРИЗМ", "+8 HP за каждое убийство бота."),
-            new SkillNode("bleed", "boom", 1, 0.61f, 0.05f, 3, "shotgun.spas12", "ШТУРМОВИК", "+20% урона из дробовиков и ПП."),
-            new SkillNode("def", "", 2, 0.375f, 0.61f, 3, "metal.plate.torso", "БРОНЕКОЖА", "-10% входящего урона от ботов."),
-            new SkillNode("rad", "def", 2, 0.14f, 0.33f, 3, "antiradpills", "АНТИРАД", "-25% получения радиации на РТ."),
-            new SkillNode("regen", "def", 2, 0.61f, 0.33f, 3, "apple", "МЕТАБОЛИЗМ", "+4 еды и воды при добыче."),
-            new SkillNode("meds", "rad", 2, 0.14f, 0.05f, 3, "largemedkit", "ПОЛЕВОЙ МЕДИК", "+25% к лечению шприцами."),
-            new SkillNode("thorns", "regen", 2, 0.61f, 0.05f, 3, "heavy.plate.helmet", "ТИТАН", "15% шанс заблокировать урон."),
-            new SkillNode("scrap", "", 3, 0.375f, 0.61f, 3, "scrap", "МАРОДЁР", "15% шанс x2 скрапа из бочек."),
-            new SkillNode("comp", "scrap", 3, 0.14f, 0.33f, 3, "gears", "МЕХАНИК", "12% шанс x2 компонентов."),
-            new SkillNode("craft", "scrap", 3, 0.61f, 0.33f, 3, "workbench3", "ИНЖЕНЕР", "+25% к скорости крафта."),
-            new SkillNode("ammo", "comp", 3, 0.14f, 0.05f, 3, "ammo.rifle", "ЭКОНОМИЯ ПУЛЬ", "15% шанс не потратить патрон."),
-            new SkillNode("luck", "craft", 3, 0.61f, 0.05f, 3, "supply.signal", "ВЕЗУНЧИК", "+25% к получаемому опыту XP.")
-        };
-        private void OnServerInitialized() => _data = Interface.Oxide.DataFileSystem.ReadObject<Dictionary<ulong, PlayerData>>("BerriesSkills") ?? new Dictionary<ulong, PlayerData>();
-        private void Unload() => Interface.Oxide.DataFileSystem.WriteObject("BerriesSkills", _data);
-        private PlayerData GetData(ulong id) { if (!_data.ContainsKey(id)) _data[id] = new PlayerData(); return _data[id]; }
-        private int GetSkill(ulong id, string s) { var d = GetData(id); return d.Skills.ContainsKey(s) ? d.Skills[s] : 0; }
-        private void PlayFx(BasePlayer p, string fx) { if (p != null && p.IsConnected) EffectNetwork.Send(new Effect(fx, p, 0, Vector3.zero, Vector3.forward), p.net.connection); }
-        private void AddXp(BasePlayer p, float amount)
-        {
-            if (p == null || !p.userID.IsSteamId()) return; var d = GetData(p.userID);
-            int luck = GetSkill(p.userID, "luck"); if (luck > 0) amount *= (1f + luck * 0.25f);
-            d.Xp += amount;
-            if (d.Xp >= d.Level * 100f) { d.Xp -= d.Level * 100f; d.Level++; d.Points += 2; PlayFx(p, "assets/prefabs/misc/xmas/presents/effects/unwrap.prefab"); SendReply(p, $"<color=#FF2A42>[Berries Skills]</color> Уровень <b>{d.Level}</b>! Очков: <b>{d.Points}</b> (/st)"); }
-            int r = GetSkill(p.userID, "regen"); if (r > 0) { p.metabolism.calories.Add(r * 4f); p.metabolism.hydration.Add(r * 4f); }
+            public int Level = 1;
+            public int Points = 15;
+            public float Xp = 0f;
+            public Dictionary<string, int> Skills = new Dictionary<string, int>();
         }
-        [ChatCommand("st")] private void CmdST(BasePlayer p, string c, string[] a) { PlayFx(p, "assets/bundled/prefabs/fx/notice/loot.drag.grab.fx.prefab"); DrawUI(p, true); }
+
+        private class SkillNode
+        {
+            public string Id;
+            public string ParentId;
+            public string Title;
+            public string Desc;
+            public string ItemIcon;
+            public int Tab;
+            public int Max;
+            public int Column;
+            public int Row;
+            public float X;
+            public float Y;
+
+            public SkillNode(string id, string parentId, int tab, int column, int row,
+                int max, string icon, string title, string desc)
+            {
+                Id = id;
+                ParentId = parentId;
+                Tab = tab;
+                Column = column;
+                Row = row;
+                Max = max;
+                ItemIcon = icon;
+                Title = title;
+                Desc = desc;
+                X = 0.015f + column * 0.196f;
+                Y = 0.615f - row * 0.164f;
+            }
+        }
+
+        // Each lane contains four connected nodes. Existing skill IDs are retained
+        // so all previously saved player progress survives this tree expansion.
+        private static void AddSkillLane(List<SkillNode> tree, int tab, int column, string[] entries)
+        {
+            string parent = "";
+            for (int row = 0; row < entries.Length; row++)
+            {
+                string[] parts = entries[row].Split(new[] { '|' }, 4);
+                if (parts.Length != 4) continue;
+
+                tree.Add(new SkillNode(
+                    parts[0], parent, tab, column, row, 3,
+                    parts[1], parts[2], parts[3]
+                ));
+                parent = parts[0];
+            }
+        }
+
+        private static List<SkillNode> BuildSkillTree()
+        {
+            var tree = new List<SkillNode>();
+
+            // TAB 1 — HARVESTING: 5 lanes x 4 nodes = 20.
+            AddSkillLane(tree, 0, 0, new[]
+            {
+                "wood|axe.salvaged|ЛЕСОРУБ|+20% к добыче дерева за ранг.",
+                "wood_forest|wood|ЛЕСНОЙ МАСТЕР|Дополнительный бонус ко всей добыче.",
+                "wood_timber|wood|ХОЗЯИН ЛЕСА|Усиливает общий бонус добычи.",
+                "wood_ancient|wood|ДРЕВНИЙ ЛЕСОРУБ|Финальный ранг ветки добычи."
+            });
+            AddSkillLane(tree, 0, 1, new[]
+            {
+                "ore|pickaxe|ШАХТЁР|+20% к добыче руды за ранг.",
+                "ore_vein|metal.ore|ЖИЛЬНЫЙ ПОИСК|Дополнительный бонус ко всей добыче.",
+                "ore_expert|pickaxe|ЭКСПЕРТ РУДЫ|Усиливает общий бонус добычи.",
+                "ore_geologist|hq.metal.ore|ГЕОЛОГ|Финальный ранг ветки добычи."
+            });
+            AddSkillLane(tree, 0, 2, new[]
+            {
+                "pickup|wood|СОБИРАТЕЛЬ|+30% к ресурсам, подобранным с земли.",
+                "pickup_sweeper|scrap|ЧИСТИЛЬЩИК|Дополнительный бонус ко всей добыче.",
+                "pickup_magnet|metal.fragments|МАГНИТ РЕСУРСОВ|Усиливает общий бонус добычи.",
+                "pickup_scavenger|gears|ВЕЛИКИЙ СБОРЩИК|Финальный ранг ветки добычи."
+            });
+            AddSkillLane(tree, 0, 3, new[]
+            {
+                "smelt|metal.fragments|ПЛАВИЛЬЩИК|15% шанс получить металл при добыче руды за ранг.",
+                "smelt_hot|furnace|ГОРЯЧАЯ ПЛАВКА|Дополнительный бонус ко всей добыче.",
+                "smelt_fast|metal.refined|БЫСТРАЯ ПЛАВКА|Усиливает общий бонус добычи.",
+                "smelt_master|metal.refined|МАСТЕР ПЛАВКИ|Финальный ранг ветки добычи."
+            });
+            AddSkillLane(tree, 0, 4, new[]
+            {
+                "sulfur|sulfur.ore|ХИМИК|+25% к добыче серной руды за ранг.",
+                "sulfur_refine|sulfur|СЕРНЫЙ МАСТЕР|Дополнительный бонус ко всей добыче.",
+                "sulfur_blast|explosives|ВЗРЫВЧАТЫЙ ДЕЛЕЦ|Усиливает общий бонус добычи.",
+                "sulfur_master|sulfur|КОРОЛЬ СЕРЫ|Финальный ранг ветки добычи."
+            });
+
+            // TAB 2 — COMBAT.
+            AddSkillLane(tree, 1, 0, new[]
+            {
+                "dmg|rifle.ak|ОХОТНИК НА РТ|+12% урона по NPC за ранг.",
+                "dmg_hunter|rifle.semiauto|ОПЫТНЫЙ ОХОТНИК|Дополнительный урон по NPC.",
+                "dmg_veteran|rifle.lr300|ВЕТЕРАН|Усиливает общий урон по NPC.",
+                "dmg_elite|rifle.m39|ЭЛИТНЫЙ БОЕЦ|Финальный ранг боевой специализации."
+            });
+            AddSkillLane(tree, 1, 1, new[]
+            {
+                "crit|weapon.mod.8x.scope|СНАЙПЕР|12% шанс критического урона x1.5 за ранг.",
+                "crit_focus|weapon.mod.holosight|КОНЦЕНТРАЦИЯ|Дополнительный урон по NPC.",
+                "crit_eye|rifle.l96|ОРЛИНЫЙ ГЛАЗ|Усиливает общий урон по NPC.",
+                "crit_deadshot|rifle.l96|СМЕРТЕЛЬНЫЙ ВЫСТРЕЛ|Финальный ранг боевой специализации."
+            });
+            AddSkillLane(tree, 1, 2, new[]
+            {
+                "boom|explosive.timed|ПОДРЫВНИК|+15% урона от взрывчатки по NPC за ранг.",
+                "boom_demolition|grenade.f1|ДЕМОЛИЦИОНЩИК|Дополнительный урон по NPC.",
+                "boom_chain|rocket.launcher|ЦЕПНАЯ РЕАКЦИЯ|Усиливает общий урон по NPC.",
+                "boom_master|ammo.rocket.basic|МАСТЕР ВЗРЫВА|Финальный ранг боевой специализации."
+            });
+            AddSkillLane(tree, 1, 3, new[]
+            {
+                "vamp|syringe.medical|ВАМПИРИЗМ|Восстанавливает 8 HP за убийство NPC за ранг.",
+                "vamp_blood|blood|ЖАЖДА КРОВИ|Дополнительный урон по NPC.",
+                "vamp_reaper|knife.combat|ЖНЕЦ|Усиливает общий урон по NPC.",
+                "vamp_master|syringe.medical|НЕУДЕРЖИМЫЙ|Финальный ранг боевой специализации."
+            });
+            AddSkillLane(tree, 1, 4, new[]
+            {
+                "bleed|shotgun.spas12|ШТУРМОВИК|+20% урона из дробовиков и ПП за ранг.",
+                "bleed_assault|smg.mp5|ШТУРМОВИК PRO|Дополнительный урон по NPC.",
+                "bleed_storm|smg.thompson|СВИНЦОВЫЙ ШТОРМ|Усиливает общий урон по NPC.",
+                "bleed_master|shotgun.spas12|КОРОЛЬ ШТУРМА|Финальный ранг боевой специализации."
+            });
+
+            // TAB 3 — DEFENCE.
+            AddSkillLane(tree, 2, 0, new[]
+            {
+                "def|metal.plate.torso|БРОНЕКОЖА|-10% входящего PvE-урона за ранг.",
+                "def_shell|metal.facemask|КРЕПКАЯ ОБОЛОЧКА|Дополнительно снижает входящий PvE-урон.",
+                "def_guard|heavy.plate.jacket|ЗАЩИТНИК|Усиливает защиту от NPC.",
+                "def_fortress|heavy.plate.helmet|ЖИВАЯ КРЕПОСТЬ|Финальный ранг защитной специализации."
+            });
+            AddSkillLane(tree, 2, 1, new[]
+            {
+                "rad|antiradpills|АНТИРАД|Снижает накопление радиации.",
+                "rad_filter|hazmatsuit|РАДИОФИЛЬТР|Дополнительно снижает радиацию.",
+                "rad_control|hazmatsuit.scientist|КОНТРОЛЬ РАДИАЦИИ|Усиливает защиту от радиации.",
+                "rad_master|antiradpills|РАДИАЦИОННЫЙ ИММУНИТЕТ|Финальный ранг защитной специализации."
+            });
+            AddSkillLane(tree, 2, 2, new[]
+            {
+                "regen|apple|МЕТАБОЛИЗМ|Восстанавливает голод и жажду.",
+                "regen_mend|largemedkit|ВОССТАНОВЛЕНИЕ|Дополнительно снижает входящий PvE-урон.",
+                "regen_nutrition|waterjug|ПИТАНИЕ|Усиливает защиту и восстановление.",
+                "regen_adaptive|apple|АДАПТИВНЫЙ ОРГАНИЗМ|Финальный ранг защитной специализации."
+            });
+            AddSkillLane(tree, 2, 3, new[]
+            {
+                "meds|largemedkit|ПОЛЕВОЙ МЕДИК|Усиливает восстановление от медицинских предметов.",
+                "meds_surgeon|syringe.medical|ХИРУРГ|Дополнительно снижает входящий PvE-урон.",
+                "meds_trauma|largemedkit|ТРАВМАТОЛОГ|Усиливает защиту и восстановление.",
+                "meds_master|syringe.medical|ГЛАВНЫЙ ВРАЧ|Финальный ранг защитной специализации."
+            });
+            AddSkillLane(tree, 2, 4, new[]
+            {
+                "thorns|heavy.plate.helmet|ТИТАН|До 15% шанс полностью погасить удар NPC.",
+                "thorns_counter|metal.plate.torso|КОНТРАТАКА|Дополнительно снижает входящий PvE-урон.",
+                "thorns_retaliate|knife.combat|ОТВЕТНЫЙ УДАР|Усиливает защиту от NPC.",
+                "thorns_master|heavy.plate.jacket|НЕПРОБИВАЕМЫЙ|Финальный ранг защитной специализации."
+            });
+
+            // TAB 4 — LOOT AND EXPERIENCE.
+            AddSkillLane(tree, 3, 0, new[]
+            {
+                "scrap|scrap|МАРОДЁР|Шанс получить дополнительный скрап с бочек.",
+                "scrap_hunter|scrap|ОХОТНИК ЗА СКРАПОМ|Повышает шанс бонусной добычи.",
+                "scrap_greed|scrap|ЖАДНОСТЬ|Усиливает шанс дополнительных трофеев.",
+                "scrap_master|scrap|КОРОЛЬ СКРАПА|Финальный ранг ветки трофеев."
+            });
+            AddSkillLane(tree, 3, 1, new[]
+            {
+                "comp|gears|МЕХАНИК|Шанс получить дополнительный компонент с бочек.",
+                "comp_scavenger|metalpipe|СБОРЩИК|Повышает шанс бонусной добычи.",
+                "comp_technician|metalspring|ТЕХНИК|Усиливает шанс дополнительных трофеев.",
+                "comp_master|gears|МАСТЕР КОМПОНЕНТОВ|Финальный ранг ветки трофеев."
+            });
+            AddSkillLane(tree, 3, 2, new[]
+            {
+                "craft|workbench3|ИНЖЕНЕР|Ускоряет изготовление предметов.",
+                "craft_speed|workbench2|БЫСТРЫЕ РУКИ|Повышает скорость изготовления.",
+                "craft_expert|workbench3|МАСТЕР КРАФТА|Усиливает скорость изготовления.",
+                "craft_master|metal.refined|ПРОМЫШЛЕННИК|Финальный ранг ветки трофеев."
+            });
+            AddSkillLane(tree, 3, 3, new[]
+            {
+                "ammo|ammo.rifle|ЭКОНОМИЯ ПУЛЬ|До 45% шанс не потратить патрон за выстрел.",
+                "ammo_saver|ammo.pistol|БЕРЕЖЛИВЫЙ СТРЕЛОК|Повышает шанс сохранить патрон.",
+                "ammo_precision|ammo.rifle.hv|ТОЧНЫЙ РАСХОД|Усиливает шанс сохранения патронов.",
+                "ammo_master|ammo.rifle|АРСЕНАЛЬЩИК|Финальный ранг ветки трофеев."
+            });
+            AddSkillLane(tree, 3, 4, new[]
+            {
+                "luck|supply.signal|ВЕЗУНЧИК|+25% к получаемому опыту XP за ранг.",
+                "luck_coin|scrap|СЧАСТЛИВЫЙ СЛУЧАЙ|Повышает шанс бонусной добычи.",
+                "luck_gold|supply.signal|ЗОЛОТАЯ УДАЧА|Дополнительный шанс получить трофеи.",
+                "luck_master|supply.signal|ЛЕГЕНДА УДАЧИ|Финальный ранг ветки трофеев."
+            });
+
+            // TAB 5 — MEDICINE: new branch.
+            AddSkillLane(tree, 4, 0, new[]
+            {
+                "med_firstaid|largemedkit|ПЕРВАЯ ПОМОЩЬ|Усиливает пассивное восстановление здоровья.",
+                "med_triage|syringe.medical|ТРИАЖ|Увеличивает лечение от медицинских предметов.",
+                "med_emergency|largemedkit|ЭКСТРЕННАЯ ПОМОЩЬ|Усиливает пассивное восстановление здоровья.",
+                "med_field|syringe.medical|ПОЛЕВОЙ ГОСПИТАЛЬ|Финальный ранг медицинской ветки."
+            });
+            AddSkillLane(tree, 4, 1, new[]
+            {
+                "health_regen|apple|РЕГЕНЕРАЦИЯ|Постепенно восстанавливает здоровье.",
+                "health_recovery|largemedkit|БЫСТРОЕ ЗАЖИВЛЕНИЕ|Усиливает пассивное восстановление здоровья.",
+                "health_resilience|syringe.medical|ЖИВУЧЕСТЬ|Усиливает пассивное восстановление здоровья.",
+                "health_master|metal.plate.torso|НЕСОКРУШИМЫЙ|Финальный ранг медицинской ветки."
+            });
+            AddSkillLane(tree, 4, 2, new[]
+            {
+                "rad_purify|antiradpills|ОЧИСТКА|Ускоряет снижение радиации.",
+                "rad_filter_2|hazmatsuit|ФИЛЬТРАЦИЯ|Усиливает снижение радиации.",
+                "rad_cleanse|antiradpills|ДЕТОКСИКАЦИЯ|Ускоряет восстановление после радиации.",
+                "rad_master_2|hazmatsuit.scientist|ЧИСТАЯ КРОВЬ|Финальный ранг медицинской ветки."
+            });
+            AddSkillLane(tree, 4, 3, new[]
+            {
+                "nutrition|apple|ПИТАТЕЛЬНОСТЬ|Постепенно восстанавливает голод.",
+                "metabolism|water|ОБМЕН ВЕЩЕСТВ|Постепенно восстанавливает голод и воду.",
+                "hydration|waterjug|ГИДРАТАЦИЯ|Усиливает восстановление показателей.",
+                "survival_master|waterjug|ЖИЗНЕСПОСОБНОСТЬ|Финальный ранг медицинской ветки."
+            });
+            AddSkillLane(tree, 4, 4, new[]
+            {
+                "medical_syringe|syringe.medical|МЕДШПРИЦ|Увеличивает лечение от медицинских предметов.",
+                "medical_doctor|largemedkit|ДОКТОР|Усиливает лечение от медицинских предметов.",
+                "medical_surgeon|syringe.medical|ХИРУРГ-ЭКСПЕРТ|Усиливает лечение от медицинских предметов.",
+                "medical_master|largemedkit|МАСТЕР МЕДИЦИНЫ|Финальный ранг медицинской ветки."
+            });
+
+            // TAB 6 — VEHICLES: new branch.
+            AddSkillLane(tree, 5, 0, new[]
+            {
+                "veh_mechanic|gears|МЕХАНИК|Снижает урон по транспорту с экипажем.",
+                "veh_repair|metalpipe|РЕМОНТНИК|Усиливает защиту транспорта.",
+                "veh_engine|vehicle.1mod.engine|МОТОРИСТ|Снижает урон по транспорту с экипажем.",
+                "veh_master|gears|ГЛАВНЫЙ МЕХАНИК|Финальный ранг автомобильной ветки."
+            });
+            AddSkillLane(tree, 5, 1, new[]
+            {
+                "veh_armor|vehicle.2mod.passengers.armored|БРОНИРОВАНИЕ|Снижает урон по игроку внутри транспорта.",
+                "veh_plating|metal.plate.torso|УСИЛЕННАЯ БРОНЯ|Усиливает защиту экипажа.",
+                "veh_guard|heavy.plate.jacket|ЗАЩИТА ЭКИПАЖА|Снижает урон во время поездки.",
+                "veh_fortress|metal.facemask|МОБИЛЬНАЯ КРЕПОСТЬ|Финальный ранг автомобильной ветки."
+            });
+            AddSkillLane(tree, 5, 2, new[]
+            {
+                "veh_driver|vehicle.1mod.cockpit.with.engine|ВОДИТЕЛЬ|Даёт опыт за управление транспортом и снижает урон в поездке.",
+                "veh_control|vehicle.1mod.cockpit|КОНТРОЛЬ|Усиливает защиту экипажа.",
+                "veh_handling|vehicle.2mod.passengers|УПРАВЛЯЕМОСТЬ|Снижает урон во время поездки.",
+                "veh_racer|vehicle.1mod.engine|ПРОФИ-ВОДИТЕЛЬ|Финальный ранг автомобильной ветки."
+            });
+            AddSkillLane(tree, 5, 3, new[]
+            {
+                "veh_crew|sleepingbag|ЭКИПАЖ|Усиливает защиту игроков в машине.",
+                "veh_passenger|metal.plate.torso|ПАССАЖИР|Снижает урон во время поездки.",
+                "veh_escort|roadsign.jacket|СОПРОВОЖДЕНИЕ|Усиливает защиту игроков в машине.",
+                "veh_convoy|vehicle.2mod.passengers|КОМАНДА|Финальный ранг автомобильной ветки."
+            });
+            AddSkillLane(tree, 5, 4, new[]
+            {
+                "veh_explorer|map|РАЗВЕДЧИК|Даёт опыт при посадке в транспорт.",
+                "veh_route|compass|НАВИГАТОР|Снижает урон по транспорту с экипажем.",
+                "veh_survival|syringe.medical|ВЫЖИВАНИЕ В ПУТИ|Усиливает защиту экипажа.",
+                "veh_master_2|map|МАСТЕР ЭКСПЕДИЦИЙ|Финальный ранг автомобильной ветки."
+            });
+
+            // TAB 7 — ENGINEERING: new branch.
+            AddSkillLane(tree, 6, 0, new[]
+            {
+                "eng_crafter|workbench1|РЕМЕСЛЕННИК|Ускоряет изготовление предметов.",
+                "eng_quickhands|workbench2|БЫСТРЫЕ РУКИ|Усиливает скорость изготовления.",
+                "eng_engineer|workbench3|ИНЖЕНЕР|Ускоряет изготовление предметов.",
+                "eng_master|metal.refined|МАСТЕР-ИНЖЕНЕР|Финальный ранг инженерной ветки."
+            });
+            AddSkillLane(tree, 6, 1, new[]
+            {
+                "eng_builder|building.planner|СТРОИТЕЛЬ|Ускоряет изготовление предметов.",
+                "eng_architect|building.planner|АРХИТЕКТОР|Усиливает скорость изготовления.",
+                "eng_reinforce|metal.plate.torso|УКРЕПЛЕНИЕ|Ускоряет изготовление предметов.",
+                "eng_fortress|door.hinged.toptier|КРЕПОСТЬ|Финальный ранг инженерной ветки."
+            });
+            AddSkillLane(tree, 6, 2, new[]
+            {
+                "eng_recycler|gears|ПЕРЕРАБОТЧИК|Увеличивает опыт за изготовление предметов.",
+                "eng_salvage|scrap|УТИЛИЗАТОР|Усиливает скорость изготовления.",
+                "eng_research|research.table|ИССЛЕДОВАТЕЛЬ|Сокращает время изготовления.",
+                "eng_master_2|metal.refined|МАСТЕР ПЕРЕРАБОТКИ|Финальный ранг инженерной ветки."
+            });
+            AddSkillLane(tree, 6, 3, new[]
+            {
+                "eng_smith|metal.fragments|КУЗНЕЦ|Ускоряет изготовление предметов.",
+                "eng_weapon|rifle.ak|ОРУЖЕЙНИК|Усиливает скорость изготовления.",
+                "eng_precision|weapon.mod.silencer|ТОЧНАЯ СБОРКА|Сокращает время изготовления.",
+                "eng_artisan|metal.refined|МАСТЕРСКОЙ ДЕЛО|Финальный ранг инженерной ветки."
+            });
+            AddSkillLane(tree, 6, 4, new[]
+            {
+                "eng_logistics|box.wooden|ЛОГИСТ|Увеличивает опыт за изготовление предметов.",
+                "eng_efficiency|scrap|ЭФФЕКТИВНОСТЬ|Усиливает скорость изготовления.",
+                "eng_industry|workbench3|ПРОМЫШЛЕННИК|Сокращает время изготовления.",
+                "eng_master_3|metal.refined|ПРОМЫШЛЕННЫЙ МАСТЕР|Финальный ранг инженерной ветки."
+            });
+
+            return tree;
+        }
+
+        private void OnServerInitialized()
+        {
+            try
+            {
+                _data = Interface.Oxide.DataFileSystem.ReadObject<Dictionary<ulong, PlayerData>>("BerriesSkills")
+                    ?? new Dictionary<ulong, PlayerData>();
+            }
+            catch
+            {
+                _data = new Dictionary<ulong, PlayerData>();
+                PrintWarning("Не удалось прочитать BerriesSkills data; создано пустое хранилище. Старый файл не удаляется.");
+            }
+
+            timer.Every(5f, TickPassiveSkills);
+            PrintWarning("BerriesSkills 7.0.0-beta1: 7 специализаций, 20 узлов в каждой, старые ID сохранены.");
+        }
+
+        private void SaveData()
+        {
+            Interface.Oxide.DataFileSystem.WriteObject("BerriesSkills", _data);
+        }
+
+        private void Unload()
+        {
+            SaveData();
+        }
+
+        private void OnServerSave()
+        {
+            SaveData();
+        }
+
+        private PlayerData GetData(ulong id)
+        {
+            PlayerData data;
+            if (!_data.TryGetValue(id, out data) || data == null)
+            {
+                data = new PlayerData();
+                _data[id] = data;
+            }
+            if (data.Skills == null) data.Skills = new Dictionary<string, int>();
+            if (data.Level < 1) data.Level = 1;
+            if (data.Points < 0) data.Points = 0;
+            return data;
+        }
+
+        private int GetSkill(ulong id, string skillId)
+        {
+            PlayerData data = GetData(id);
+            int level;
+            return data.Skills.TryGetValue(skillId, out level) ? Mathf.Clamp(level, 0, 3) : 0;
+        }
+
+        private int GetTabRank(ulong uid, int tab)
+        {
+            int rank = 0;
+            for (int i = 0; i < _tree.Count; i++)
+            {
+                SkillNode node = _tree[i];
+                if (node.Tab == tab) rank += GetSkill(uid, node.Id);
+            }
+            return rank;
+        }
+
+        private void PlayFx(BasePlayer player, string fx)
+        {
+            if (player != null && player.IsConnected && player.net != null && player.net.connection != null)
+                EffectNetwork.Send(new Effect(fx, player, 0, Vector3.zero, Vector3.forward), player.net.connection);
+        }
+
+        private void AddXp(BasePlayer player, float amount)
+        {
+            if (player == null || !player.userID.IsSteamId() || amount <= 0f) return;
+
+            PlayerData data = GetData(player.userID);
+            int luckRank = GetSkill(player.userID, "luck");
+            int lootRank = GetTabRank(player.userID, 3);
+            float multiplier = 1f + luckRank * 0.25f + lootRank * 0.002f;
+            data.Xp += amount * multiplier;
+
+            bool leveled = false;
+            while (data.Xp >= data.Level * 100f && data.Level < 1000)
+            {
+                data.Xp -= data.Level * 100f;
+                data.Level++;
+                data.Points += 2;
+                leveled = true;
+            }
+
+            if (leveled)
+            {
+                PlayFx(player, "assets/prefabs/misc/xmas/presents/effects/unwrap.prefab");
+                SendReply(player, "<color=#FF2A42>[Berries Skills]</color> Новый уровень: <b>" +
+                    data.Level + "</b>! Очков навыков: <b>" + data.Points + "</b>. Команда: /st");
+            }
+        }
+
+        [ChatCommand("st")]
+        private void CmdST(BasePlayer player, string command, string[] args)
+        {
+            if (player == null) return;
+            PlayFx(player, "assets/bundled/prefabs/fx/notice/loot.drag.grab.fx.prefab");
+            DrawUI(player, true);
+        }
+
         [ChatCommand("stgive")]
-        private void CmdGive(BasePlayer p, string c, string[] a)
+        private void CmdGive(BasePlayer player, string command, string[] args)
         {
-            if (p == null || p.userID != OwnerUserId) return;
-            GetData(p.userID).Points += 15;
-            PlayFx(p, "assets/prefabs/deployable/research table/effects/research-success.prefab");
-            SendReply(p, "<color=#FF2A42>[Berries Skills]</color> Выдано 15 очков навыков!");
+            if (player == null || player.userID != OwnerUserId) return;
+
+            GetData(player.userID).Points += 15;
+            PlayFx(player, "assets/prefabs/deployable/research table/effects/research-success.prefab");
+            SendReply(player, "<color=#FF2A42>[Berries Skills]</color> Выдано 15 очков навыков владельцу.");
         }
-        [ConsoleCommand("berries.closeskill")] private void CmdClose(ConsoleSystem.Arg arg) { var p = arg.Player(); if (p != null) { PlayFx(p, "assets/bundled/prefabs/fx/notice/loot.drag.drop.fx.prefab"); CuiHelper.DestroyUi(p, SkillUI); } }
-        [ConsoleCommand("berries.skilltab")] private void CmdTab(ConsoleSystem.Arg arg) { var p = arg.Player(); if (p != null && arg.Args != null && int.TryParse(arg.Args[0], out int t)) { _tab[p.userID] = (t + 4) % 4; PlayFx(p, "assets/bundled/prefabs/fx/notice/loot.drag.grab.fx.prefab"); DrawUI(p, true); } }
-        [ConsoleCommand("berries.skillreset")] private void CmdReset(ConsoleSystem.Arg arg) { var p = arg.Player(); if (p == null) return; var d = GetData(p.userID); int refPts = 0; foreach (var kv in d.Skills) refPts += kv.Value; d.Skills.Clear(); d.Points += refPts; PlayFx(p, "assets/prefabs/locks/keypad/effects/lock.code.denied.prefab"); DrawUI(p, false); }
-        private bool IsUnlocked(ulong uid, SkillNode n) { if (string.IsNullOrEmpty(n.ParentId)) return true; var par = _tree.Find(x => x.Id == n.ParentId); return par != null && GetSkill(uid, par.Id) >= par.Max; }
+
+        [ConsoleCommand("berries.closeskill")]
+        private void CmdClose(ConsoleSystem.Arg arg)
+        {
+            BasePlayer player = arg.Player();
+            if (player == null) return;
+            PlayFx(player, "assets/bundled/prefabs/fx/notice/loot.drag.drop.fx.prefab");
+            CuiHelper.DestroyUi(player, SkillUI);
+        }
+
+        [ConsoleCommand("berries.skilltab")]
+        private void CmdTab(ConsoleSystem.Arg arg)
+        {
+            BasePlayer player = arg.Player();
+            if (player == null || arg.Args == null || arg.Args.Length != 1) return;
+
+            int tab;
+            if (!int.TryParse(arg.Args[0], out tab)) return;
+            tab = ((tab % SkillTabCount) + SkillTabCount) % SkillTabCount;
+            _tab[player.userID] = tab;
+
+            PlayFx(player, "assets/bundled/prefabs/fx/notice/loot.drag.grab.fx.prefab");
+            DrawUI(player, true);
+        }
+
+        [ConsoleCommand("berries.skillreset")]
+        private void CmdReset(ConsoleSystem.Arg arg)
+        {
+            BasePlayer player = arg.Player();
+            if (player == null) return;
+
+            PlayerData data = GetData(player.userID);
+            int refund = 0;
+            foreach (KeyValuePair<string, int> entry in data.Skills)
+                refund += Mathf.Max(0, entry.Value);
+
+            data.Skills.Clear();
+            data.Points += refund;
+            PlayFx(player, "assets/prefabs/locks/keypad/effects/lock.code.denied.prefab");
+            DrawUI(player, false);
+            SendReply(player, "<color=#FF2A42>[Berries Skills]</color> Все изученные ранги сброшены. Возвращено очков: " + refund + ".");
+        }
+
+        private bool IsUnlocked(ulong uid, SkillNode node)
+        {
+            if (node == null || string.IsNullOrEmpty(node.ParentId)) return node != null;
+            SkillNode parent = _tree.Find(x => x.Id == node.ParentId);
+            return parent != null && GetSkill(uid, parent.Id) >= parent.Max;
+        }
+
         [ConsoleCommand("berries.skillup")]
         private void CmdUp(ConsoleSystem.Arg arg)
         {
-            var p = arg.Player(); if (p == null || arg.Args == null || arg.Args.Length == 0) return;
-            var n = _tree.Find(x => x.Id == arg.Args[0]); var d = GetData(p.userID); int cur = GetSkill(p.userID, n.Id);
-            if (n == null || d.Points <= 0 || cur >= n.Max || !IsUnlocked(p.userID, n)) return;
-            d.Points--; d.Skills[n.Id] = cur + 1;
-            PlayFx(p, "assets/prefabs/deployable/research table/effects/research-success.prefab");
-            var tabNodes = _tree.FindAll(x => x.Tab == n.Tab);
+            BasePlayer player = arg.Player();
+            if (player == null || arg.Args == null || arg.Args.Length != 1) return;
+
+            SkillNode node = _tree.Find(x => x.Id == arg.Args[0]);
+            if (node == null) return;
+
+            PlayerData data = GetData(player.userID);
+            int current = GetSkill(player.userID, node.Id);
+            if (data.Points <= 0 || current >= node.Max || !IsUnlocked(player.userID, node)) return;
+
+            data.Points--;
+            data.Skills[node.Id] = current + 1;
+            PlayFx(player, "assets/prefabs/deployable/research table/effects/research-success.prefab");
+
+            List<SkillNode> tabNodes = _tree.FindAll(x => x.Tab == node.Tab);
             bool tabDone = true;
-            foreach (var tn in tabNodes) if (GetSkill(p.userID, tn.Id) < tn.Max) tabDone = false;
+            for (int i = 0; i < tabNodes.Count; i++)
+            {
+                if (GetSkill(player.userID, tabNodes[i].Id) < tabNodes[i].Max)
+                {
+                    tabDone = false;
+                    break;
+                }
+            }
+
             if (tabDone)
             {
-                int nextTab = (n.Tab + 1) % 4;
-                _tab[p.userID] = nextTab;
-                PlayFx(p, "assets/prefabs/misc/xmas/presents/effects/unwrap.prefab");
-                SendReply(p, "<color=#FF2A42>[Berries Skills]</color> Раздел полностью изучен! Переход к следующей ветке...");
-                DrawUI(p, true);
+                _tab[player.userID] = (node.Tab + 1) % SkillTabCount;
+                PlayFx(player, "assets/prefabs/misc/xmas/presents/effects/unwrap.prefab");
+                SendReply(player, "<color=#FF2A42>[Berries Skills]</color> Специализация полностью изучена! Открыта следующая ветка.");
+                DrawUI(player, true);
                 return;
             }
-            DrawUI(p, false);
+
+            DrawUI(player, false);
         }
-        private void DrawUI(BasePlayer p, bool anim)
+
+        private void DrawUI(BasePlayer player, bool animate)
         {
-            CuiHelper.DestroyUi(p, SkillUI); var d = GetData(p.userID); int curTab = _tab.ContainsKey(p.userID) ? _tab[p.userID] : 0; var ui = new CuiElementContainer();
-            float fMain = anim ? 0.22f : 0f; float fTree = anim ? 0.30f : 0f;
-            ui.Add(new CuiPanel { Image = { Color = "0.01 0.01 0.02 0.88", FadeIn = fMain }, RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" }, CursorEnabled = true }, "Overlay", SkillUI);
-            ui.Add(new CuiPanel { Image = { Color = "0.88 0.11 0.20 0.32", FadeIn = fMain }, RectTransform = { AnchorMin = "0.146 0.065", AnchorMax = "0.854 0.935" } }, SkillUI);
-            ui.Add(new CuiPanel { Image = { Color = "0.06 0.06 0.08 0.99", FadeIn = fMain }, RectTransform = { AnchorMin = "0.15 0.07", AnchorMax = "0.85 0.93" } }, SkillUI, SkillUI + "_Main");
-            ui.Add(new CuiPanel { Image = { Color = "0.88 0.11 0.20 1" }, RectTransform = { AnchorMin = "0 0.988", AnchorMax = "0.30 1" } }, SkillUI + "_Main");
-            ui.Add(new CuiLabel { Text = { Text = "BERRIES <color=#FF2A42>SKILL TREE</color>", FontSize = 20, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0.03 0.91", AnchorMax = "0.38 0.985" } }, SkillUI + "_Main");
-            ui.Add(new CuiPanel { Image = { Color = "0.12 0.12 0.15 1" }, RectTransform = { AnchorMin = "0.35 0.925", AnchorMax = "0.65 0.97" } }, SkillUI + "_Main", SkillUI + "_XP");
-            float xpPct = Mathf.Clamp01(d.Xp / (d.Level * 100f));
-            if (xpPct > 0.01f) ui.Add(new CuiPanel { Image = { Color = "0.88 0.11 0.20 1" }, RectTransform = { AnchorMin = "0 0", AnchorMax = $"{xpPct} 1" } }, SkillUI + "_XP");
-            ui.Add(new CuiLabel { Text = { Text = $"УРОВЕНЬ {d.Level}  •  {Mathf.FloorToInt(d.Xp)}/{d.Level * 100} XP", FontSize = 11, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" } }, SkillUI + "_XP");
-            ui.Add(new CuiLabel { Text = { Text = $"ОЧКИ: <color=#FF2A42><b>{d.Points}</b></color>", FontSize = 15, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0.67 0.915", AnchorMax = "0.80 0.98" } }, SkillUI + "_Main");
-            ui.Add(new CuiButton { Button = { Command = "berries.skillreset", Color = "0.16 0.12 0.14 1" }, RectTransform = { AnchorMin = "0.81 0.925", AnchorMax = "0.92 0.97" }, Text = { Text = "СБРОС", FontSize = 11, Align = TextAnchor.MiddleCenter, Color = "1 0.4 0.45 1" } }, SkillUI + "_Main");
-            ui.Add(new CuiButton { Button = { Command = "berries.closeskill", Color = "0.88 0.11 0.20 1" }, RectTransform = { AnchorMin = "0.935 0.925", AnchorMax = "0.975 0.97" }, Text = { Text = "✕", FontSize = 13, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" } }, SkillUI + "_Main");
-            string[] tabs = { "ДОБЫЧА", "ОХОТА И БОЙ", "ВЫЖИВАНИЕ", "УДАЧА И КРАФТ" };
-            ui.Add(new CuiButton { Button = { Command = $"berries.skilltab {curTab - 1}", Color = "0.14 0.14 0.18 1" }, RectTransform = { AnchorMin = "0.03 0.835", AnchorMax = "0.075 0.89" }, Text = { Text = "◀", FontSize = 13, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" } }, SkillUI + "_Main");
-            ui.Add(new CuiButton { Button = { Command = $"berries.skilltab {curTab + 1}", Color = "0.14 0.14 0.18 1" }, RectTransform = { AnchorMin = "0.925 0.835", AnchorMax = "0.97 0.89" }, Text = { Text = "▶", FontSize = 13, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" } }, SkillUI + "_Main");
-            for (int i = 0; i != 4; i++)
+            if (player == null || !player.IsConnected) return;
+
+            CuiHelper.DestroyUi(player, SkillUI);
+            PlayerData data = GetData(player.userID);
+            int currentTab = _tab.ContainsKey(player.userID) ? _tab[player.userID] : 0;
+            var ui = new CuiElementContainer();
+
+            float fade = animate ? 0.18f : 0f;
+            ui.Add(new CuiPanel
             {
-                float x0 = 0.085f + i * 0.21f; bool active = i == curTab;
-                ui.Add(new CuiButton { Button = { Command = $"berries.skilltab {i}", Color = active ? "0.88 0.11 0.20 1" : "0.12 0.12 0.15 1" }, RectTransform = { AnchorMin = $"{x0} 0.835", AnchorMax = $"{x0 + 0.20f} 0.89" }, Text = { Text = tabs[i], FontSize = 12, Align = TextAnchor.MiddleCenter, Color = active ? "1 1 1 1" : "0.75 0.75 0.80 1" } }, SkillUI + "_Main");
-            }
-            var nodes = _tree.FindAll(x => x.Tab == curTab); float cardW = 0.25f; float cardH = 0.195f;
-            foreach (var n in nodes)
+                Image = { Color = "0.008 0.009 0.014 0.91", FadeIn = fade },
+                RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" },
+                CursorEnabled = true
+            }, "Overlay", SkillUI);
+
+            ui.Add(new CuiPanel
             {
-                int cur = GetSkill(p.userID, n.Id); bool unlocked = IsUnlocked(p.userID, n); bool maxed = cur >= n.Max;
-                if (!string.IsNullOrEmpty(n.ParentId))
+                Image = { Color = "0.72 0.035 0.085 0.30", FadeIn = fade },
+                RectTransform = { AnchorMin = "0.145 0.055", AnchorMax = "0.855 0.945" }
+            }, SkillUI);
+
+            ui.Add(new CuiPanel
+            {
+                Image = { Color = "0.035 0.039 0.049 0.995", FadeIn = fade },
+                RectTransform = { AnchorMin = "0.15 0.06", AnchorMax = "0.85 0.94" }
+            }, SkillUI, SkillUI + "_Main");
+
+            ui.Add(new CuiPanel
+            {
+                Image = { Color = "0.82 0.035 0.09 1" },
+                RectTransform = { AnchorMin = "0 0.988", AnchorMax = "0.30 1" }
+            }, SkillUI + "_Main");
+
+            ui.Add(new CuiLabel
+            {
+                Text = { Text = "BERRIES  /  <color=#FF304D>SKILL TREE</color>", FontSize = 20, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" },
+                RectTransform = { AnchorMin = "0.03 0.91", AnchorMax = "0.35 0.985" }
+            }, SkillUI + "_Main");
+
+            ui.Add(new CuiPanel
+            {
+                Image = { Color = "0.12 0.125 0.15 1" },
+                RectTransform = { AnchorMin = "0.37 0.925", AnchorMax = "0.66 0.97" }
+            }, SkillUI + "_Main", SkillUI + "_XP");
+
+            float xpPercent = Mathf.Clamp01(data.Xp / Mathf.Max(1f, data.Level * 100f));
+            if (xpPercent > 0.001f)
+            {
+                ui.Add(new CuiPanel
                 {
-                    var par = nodes.Find(x => x.Id == n.ParentId);
-                    if (par != null)
+                    Image = { Color = "0.84 0.045 0.11 1" },
+                    RectTransform = { AnchorMin = "0 0", AnchorMax = xpPercent.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1" }
+                }, SkillUI + "_XP");
+            }
+
+            ui.Add(new CuiLabel
+            {
+                Text = { Text = "УРОВЕНЬ " + data.Level + "  •  " + Mathf.FloorToInt(data.Xp) + "/" + (data.Level * 100) + " XP", FontSize = 10, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" },
+                RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" }
+            }, SkillUI + "_XP");
+
+            ui.Add(new CuiLabel
+            {
+                Text = { Text = "ОЧКИ: <color=#FF304D><b>" + data.Points + "</b></color>", FontSize = 14, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" },
+                RectTransform = { AnchorMin = "0.675 0.915", AnchorMax = "0.805 0.98" }
+            }, SkillUI + "_Main");
+
+            ui.Add(new CuiButton
+            {
+                Button = { Command = "berries.skillreset", Color = "0.17 0.075 0.09 1" },
+                RectTransform = { AnchorMin = "0.815 0.925", AnchorMax = "0.925 0.97" },
+                Text = { Text = "СБРОС", FontSize = 10, Align = TextAnchor.MiddleCenter, Color = "1 0.45 0.50 1" }
+            }, SkillUI + "_Main");
+
+            ui.Add(new CuiButton
+            {
+                Button = { Command = "berries.closeskill", Color = "0.78 0.035 0.085 1" },
+                RectTransform = { AnchorMin = "0.94 0.925", AnchorMax = "0.975 0.97" },
+                Text = { Text = "✕", FontSize = 13, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" }
+            }, SkillUI + "_Main");
+
+            string[] tabNames = { "ДОБЫЧА", "БОЙ", "ЗАЩИТА", "ТРОФЕИ", "МЕДИЦИНА", "ТЕХНИКА", "ИНЖЕНЕРИЯ" };
+            for (int tab = 0; tab < SkillTabCount; tab++)
+            {
+                float x0 = 0.024f + tab * 0.136f;
+                bool selected = tab == currentTab;
+                ui.Add(new CuiButton
+                {
+                    Button = { Command = "berries.skilltab " + tab, Color = selected ? "0.72 0.035 0.085 1" : "0.10 0.105 0.125 1" },
+                    RectTransform = { AnchorMin = x0.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 0.835", AnchorMax = (x0 + 0.128f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 0.89" },
+                    Text = { Text = tabNames[tab], FontSize = 9, Align = TextAnchor.MiddleCenter, Color = selected ? "1 1 1 1" : "0.72 0.74 0.79 1" }
+                }, SkillUI + "_Main");
+            }
+
+            List<SkillNode> nodes = _tree.FindAll(x => x.Tab == currentTab);
+            int totalRanks = 0;
+            int completed = 0;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                int level = GetSkill(player.userID, nodes[i].Id);
+                totalRanks += level;
+                if (level >= nodes[i].Max) completed++;
+            }
+
+            ui.Add(new CuiLabel
+            {
+                Text = { Text = tabNames[currentTab] + "  /  " + nodes.Count + " УЗЛОВ  /  " + completed + " ИЗУЧЕНО  /  РАНГОВ " + totalRanks, FontSize = 10, Align = TextAnchor.MiddleLeft, Color = "0.68 0.71 0.77 1" },
+                RectTransform = { AnchorMin = "0.025 0.785", AnchorMax = "0.975 0.82" }
+            }, SkillUI + "_Main");
+
+            // Draw connecting paths first so the cards sit above the lines.
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                SkillNode node = nodes[i];
+                if (string.IsNullOrEmpty(node.ParentId)) continue;
+
+                SkillNode parent = nodes.Find(x => x.Id == node.ParentId);
+                if (parent == null) continue;
+
+                bool unlocked = IsUnlocked(player.userID, node);
+                float centerX = node.X + CardWidth * 0.5f;
+                float lineBottom = node.Y + CardHeight;
+                float lineTop = parent.Y;
+                if (lineTop <= lineBottom) continue;
+
+                ui.Add(new CuiPanel
+                {
+                    Image = { Color = unlocked ? "0.82 0.045 0.11 0.92" : "0.20 0.21 0.25 0.90", FadeIn = fade },
+                    RectTransform =
                     {
-                        string lCol = unlocked ? "0.88 0.11 0.20 1" : "0.22 0.22 0.26 1";
-                        float px = par.X + cardW * 0.5f; float cx = n.X + cardW * 0.5f; float midY = n.Y + cardH + 0.042f;
-                        ui.Add(new CuiPanel { Image = { Color = lCol, FadeIn = fTree }, RectTransform = { AnchorMin = $"{px - 0.0025f} {midY}", AnchorMax = $"{px + 0.0025f} {par.Y}" } }, SkillUI + "_Main");
-                        if (Mathf.Abs(px - cx) > 0.01f) ui.Add(new CuiPanel { Image = { Color = lCol, FadeIn = fTree }, RectTransform = { AnchorMin = $"{Mathf.Min(px, cx)} {midY - 0.003f}", AnchorMax = $"{Mathf.Max(px, cx)} {midY + 0.003f}" } }, SkillUI + "_Main");
-                        ui.Add(new CuiPanel { Image = { Color = lCol, FadeIn = fTree }, RectTransform = { AnchorMin = $"{cx - 0.0025f} {n.Y + cardH}", AnchorMax = $"{cx + 0.0025f} {midY}" } }, SkillUI + "_Main");
+                        AnchorMin = (centerX - 0.0025f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + lineBottom.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
+                        AnchorMax = (centerX + 0.0025f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + lineTop.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)
+                    }
+                }, SkillUI + "_Main");
+            }
+
+            foreach (SkillNode node in nodes)
+            {
+                int current = GetSkill(player.userID, node.Id);
+                bool unlocked = IsUnlocked(player.userID, node);
+                bool maxed = current >= node.Max;
+                string cardId = SkillUI + "_Node_" + node.Id;
+
+                string cardColor = maxed ? "0.075 0.15 0.105 0.99" :
+                    (unlocked ? "0.095 0.105 0.13 0.99" : "0.060 0.064 0.078 0.97");
+                string stripeColor = maxed ? "0.20 0.78 0.38 1" :
+                    (unlocked ? "0.83 0.045 0.11 1" : "0.20 0.21 0.25 1");
+
+                ui.Add(new CuiPanel
+                {
+                    Image = { Color = cardColor, FadeIn = fade },
+                    RectTransform =
+                    {
+                        AnchorMin = node.X.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + node.Y.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
+                        AnchorMax = (node.X + CardWidth).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + (node.Y + CardHeight).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)
+                    }
+                }, SkillUI + "_Main", cardId);
+
+                ui.Add(new CuiPanel
+                {
+                    Image = { Color = stripeColor },
+                    RectTransform = { AnchorMin = "0 0", AnchorMax = "0.018 1" }
+                }, cardId);
+
+                ItemDefinition itemDef = ItemManager.FindItemDefinition(node.ItemIcon);
+                if (itemDef != null)
+                {
+                    ui.Add(new CuiElement
+                    {
+                        Parent = cardId,
+                        Components =
+                        {
+                            new CuiImageComponent { ItemId = itemDef.itemid, Color = unlocked ? "1 1 1 1" : "0.42 0.43 0.48 0.8" },
+                            new CuiRectTransformComponent { AnchorMin = "0.035 0.42", AnchorMax = "0.22 0.88" }
+                        }
+                    });
+                }
+
+                ui.Add(new CuiLabel
+                {
+                    Text = { Text = node.Title, FontSize = 9, Align = TextAnchor.MiddleLeft, Color = unlocked ? "1 1 1 1" : "0.50 0.52 0.57 1" },
+                    RectTransform = { AnchorMin = "0.24 0.68", AnchorMax = "0.78 0.94" }
+                }, cardId);
+
+                ui.Add(new CuiLabel
+                {
+                    Text = { Text = current + "/" + node.Max, FontSize = 9, Align = TextAnchor.MiddleRight, Color = maxed ? "0.30 0.95 0.50 1" : "1 0.40 0.48 1" },
+                    RectTransform = { AnchorMin = "0.78 0.68", AnchorMax = "0.96 0.94" }
+                }, cardId);
+
+                ui.Add(new CuiLabel
+                {
+                    Text = { Text = node.Desc, FontSize = 7, Align = TextAnchor.UpperLeft, Color = unlocked ? "0.80 0.82 0.87 1" : "0.42 0.44 0.49 1" },
+                    RectTransform = { AnchorMin = "0.24 0.27", AnchorMax = "0.96 0.68" }
+                }, cardId);
+
+                string buttonText = maxed ? "ИЗУЧЕНО" :
+                    (!unlocked ? "ЗАБЛОКИРОВАНО" : (data.Points > 0 ? "+ ИЗУЧИТЬ" : "НЕТ ОЧКОВ"));
+                string buttonColor = maxed ? "0.13 0.38 0.22 1" :
+                    (unlocked && data.Points > 0 ? "0.68 0.035 0.085 1" : "0.14 0.15 0.18 1");
+                string command = unlocked && !maxed && data.Points > 0 ? "berries.skillup " + node.Id : "";
+
+                ui.Add(new CuiButton
+                {
+                    Button = { Command = command, Color = buttonColor },
+                    RectTransform = { AnchorMin = "0.045 0.045", AnchorMax = "0.955 0.235" },
+                    Text = { Text = buttonText, FontSize = 7, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" }
+                }, cardId);
+            }
+
+            ui.Add(new CuiLabel
+            {
+                Text = { Text = "Каждая ветка открывается по цепочке: предыдущий узел нужно прокачать до 3/3. Сброс возвращает все вложенные очки.", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.56 0.59 0.65 1" },
+                RectTransform = { AnchorMin = "0.025 0.035", AnchorMax = "0.975 0.09" }
+            }, SkillUI + "_Main");
+
+            CuiHelper.AddUi(player, ui);
+        }
+
+        private void TickPassiveSkills()
+        {
+            foreach (BasePlayer player in BasePlayer.activePlayerList)
+            {
+                if (player == null || !player.IsConnected || player.IsDead()) continue;
+
+                int medicalRank = GetTabRank(player.userID, 4);
+                if (medicalRank > 0)
+                {
+                    float heal = Mathf.Min(2.5f, medicalRank * 0.04f);
+                    if (heal > 0f) player.Heal(heal);
+                }
+
+                if (player.metabolism != null)
+                {
+                    int radRank = GetSkill(player.userID, "rad") + GetTabRank(player.userID, 4) / 8;
+                    if (radRank > 0)
+                    {
+                        player.metabolism.radiation_poison.value = Mathf.Max(
+                            0f, player.metabolism.radiation_poison.value - radRank * 0.15f
+                        );
+                    }
+
+                    int regenRank = GetSkill(player.userID, "regen") + GetTabRank(player.userID, 4) / 8;
+                    if (regenRank > 0)
+                    {
+                        player.metabolism.calories.value = Mathf.Min(500f, player.metabolism.calories.value + regenRank * 1.5f);
+                        player.metabolism.hydration.value = Mathf.Min(500f, player.metabolism.hydration.value + regenRank * 1.5f);
                     }
                 }
-                string card = $"{SkillUI}_N_{n.Id}";
-                ui.Add(new CuiPanel { Image = { Color = unlocked ? "0.11 0.11 0.14 1" : "0.08 0.08 0.10 0.88", FadeIn = fTree }, RectTransform = { AnchorMin = $"{n.X} {n.Y}", AnchorMax = $"{n.X + cardW} {n.Y + cardH}" } }, SkillUI + "_Main", card);
-                ui.Add(new CuiPanel { Image = { Color = maxed ? "0.18 0.78 0.35 1" : (unlocked ? "0.88 0.11 0.20 1" : "0.22 0.22 0.25 1"), FadeIn = fTree }, RectTransform = { AnchorMin = "0 0", AnchorMax = "0.02 1" } }, card);
-                var itemDef = ItemManager.FindItemDefinition(n.ItemIcon);
-                if (itemDef != null) ui.Add(new CuiElement { Parent = card, Components = { new CuiImageComponent { ItemId = itemDef.itemid, Color = unlocked ? "1 1 1 1" : "0.4 0.4 0.4 0.7", FadeIn = fTree }, new CuiRectTransformComponent { AnchorMin = "0.05 0.28", AnchorMax = "0.27 0.88" } } });
-                ui.Add(new CuiLabel { Text = { Text = n.Title, FontSize = 13, Align = TextAnchor.UpperLeft, Color = unlocked ? "1 1 1 1" : "0.48 0.48 0.52 1", FadeIn = fTree }, RectTransform = { AnchorMin = "0.30 0.68", AnchorMax = "0.78 0.94" } }, card);
-                ui.Add(new CuiLabel { Text = { Text = $"{cur}/{n.Max}", FontSize = 13, Align = TextAnchor.UpperRight, Color = maxed ? "0.2 0.85 0.4 1" : "1 0.3 0.4 1", FadeIn = fTree }, RectTransform = { AnchorMin = "0.78 0.68", AnchorMax = "0.95 0.94" } }, card);
-                ui.Add(new CuiLabel { Text = { Text = n.Desc, FontSize = 10, Align = TextAnchor.UpperLeft, Color = unlocked ? "0.82 0.82 0.86 1" : "0.40 0.40 0.44 1", FadeIn = fTree }, RectTransform = { AnchorMin = "0.30 0.26", AnchorMax = "0.95 0.68" } }, card);
-                string bTxt = maxed ? "ИЗУЧЕНО [3/3]" : (!unlocked ? "ЗАБЛОКИРОВАНО" : (d.Points > 0 ? "+ ИЗУЧИТЬ" : "НЕТ ОЧКОВ"));
-                string bCol = maxed ? "0.15 0.42 0.22 1" : (unlocked && d.Points > 0 ? "0.88 0.11 0.20 1" : "0.16 0.16 0.20 1");
-                ui.Add(new CuiButton { Button = { Command = (unlocked && !maxed && d.Points > 0) ? $"berries.skillup {n.Id}" : "", Color = bCol, FadeIn = fTree }, RectTransform = { AnchorMin = "0.05 0.05", AnchorMax = "0.95 0.23" }, Text = { Text = bTxt, FontSize = 10, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" } }, card);
             }
-            CuiHelper.AddUi(p, ui);
         }
-        private void OnDispenserGather(ResourceDispenser d, BaseEntity e, Item i)
+
+        private void OnDispenserGather(ResourceDispenser dispenser, BaseEntity entity, Item item)
         {
-            var p = e as BasePlayer; if (p == null || i == null) return; AddXp(p, 12f);
-            if (i.info.shortname == "wood") { int l = GetSkill(p.userID, "wood"); if (l > 0) i.amount = Mathf.CeilToInt(i.amount * (1f + l * 0.20f)); }
-            else if (i.info.shortname.Contains("ore")) { int l = GetSkill(p.userID, "ore"); if (l > 0) i.amount = Mathf.CeilToInt(i.amount * (1f + l * 0.20f)); if (i.info.shortname == "sulfur.ore") { int s = GetSkill(p.userID, "sulfur"); if (s > 0) i.amount = Mathf.CeilToInt(i.amount * (1f + s * 0.25f)); } int sm = GetSkill(p.userID, "smelt"); if (sm > 0 && UnityEngine.Random.Range(0, 100) < sm * 15) { var m = ItemManager.CreateByName("metal.fragments", Mathf.Max(5, i.amount / 3)); if (m != null) p.GiveItem(m); } }
+            BasePlayer player = entity as BasePlayer;
+            if (player == null || item == null || item.info == null) return;
+
+            string shortname = item.info.shortname;
+            int woodRank = GetSkill(player.userID, "wood");
+            int oreRank = GetSkill(player.userID, "ore");
+            int sulfurRank = GetSkill(player.userID, "sulfur");
+            int smeltRank = GetSkill(player.userID, "smelt");
+            int harvestRank = GetTabRank(player.userID, 0);
+
+            float multiplier = 1f + harvestRank * 0.005f;
+            if (shortname == "wood") multiplier += woodRank * 0.20f;
+            if (shortname.Contains("ore")) multiplier += oreRank * 0.20f;
+            if (shortname == "sulfur.ore") multiplier += sulfurRank * 0.25f;
+
+            if (multiplier > 1f)
+                item.amount = Mathf.Max(1, Mathf.CeilToInt(item.amount * multiplier));
+
+            if (smeltRank > 0 && shortname.Contains("ore") &&
+                UnityEngine.Random.Range(0, 100) < smeltRank * 15)
+            {
+                Item extraMetal = ItemManager.CreateByName("metal.fragments", Mathf.Max(5, item.amount / 3));
+                if (extraMetal != null) player.GiveItem(extraMetal);
+            }
+
+            AddXp(player, 12f);
         }
-        private void OnEntityDeath(BaseCombatEntity e, HitInfo info) { var p = info?.InitiatorPlayer; if (p == null || !p.userID.IsSteamId()) return; if (e is NPCPlayer || e is BaseAnimalNPC) { AddXp(p, 65f); int v = GetSkill(p.userID, "vamp"); if (v > 0) p.Heal(v * 8f); } else if (e != null && e.ShortPrefabName.Contains("barrel")) AddXp(p, 25f); }
-        private void OnEntityTakeDamage(BaseCombatEntity e, HitInfo info)
+
+        private object OnItemPickup(Item item, BasePlayer player)
         {
-            if (e == null || info == null) return; var a = info.InitiatorPlayer;
-            if (a != null && a.userID.IsSteamId() && (e is NPCPlayer || e is BaseAnimalNPC)) { int dmg = GetSkill(a.userID, "dmg"); if (dmg > 0) info.damageTypes.ScaleAll(1f + dmg * 0.12f); int crit = GetSkill(a.userID, "crit"); if (crit > 0 && UnityEngine.Random.Range(0, 100) < crit * 12) info.damageTypes.ScaleAll(1.5f); }
-            var v = e as BasePlayer; if (v != null && v.userID.IsSteamId() && a != null && !a.userID.IsSteamId()) { int def = GetSkill(v.userID, "def"); if (def > 0) info.damageTypes.ScaleAll(Mathf.Max(0.2f, 1f - def * 0.10f)); }
+            if (item == null || item.info == null || player == null) return null;
+            int rank = GetSkill(player.userID, "pickup");
+            if (rank <= 0) return null;
+
+            string name = item.info.shortname;
+            bool resource = name == "wood" || name == "stones" || name == "metal.fragments" ||
+                name == "metal.refined" || name == "sulfur" || name == "sulfur.ore" ||
+                name == "metal.ore" || name == "hq.metal.ore" || name == "scrap" ||
+                name == "cloth" || name == "leather" || name == "lowgradefuel";
+
+            if (resource)
+            {
+                int extraAmount = Mathf.CeilToInt(item.amount * rank * 0.30f);
+                if (extraAmount > 0)
+                {
+                    Item extra = ItemManager.CreateByItemID(item.info.itemid, extraAmount, item.skin);
+                    if (extra != null) player.GiveItem(extra);
+                }
+            }
+            return null;
+        }
+
+        private void GiveSkillItem(BasePlayer player, string shortname, int amount)
+        {
+            if (player == null || amount <= 0) return;
+            Item item = ItemManager.CreateByName(shortname, amount);
+            if (item != null) player.GiveItem(item);
+        }
+
+        private void GrantBonusLoot(BasePlayer player, bool fromBarrel)
+        {
+            if (player == null) return;
+
+            int lootRank = GetTabRank(player.userID, 3);
+            int scrapRank = GetSkill(player.userID, "scrap");
+            int compRank = GetSkill(player.userID, "comp");
+
+            if (fromBarrel)
+            {
+                float scrapChance = Mathf.Clamp01(scrapRank * 0.15f + lootRank * 0.003f);
+                float componentChance = Mathf.Clamp01(compRank * 0.12f + lootRank * 0.003f);
+
+                if (UnityEngine.Random.Range(0f, 1f) < scrapChance)
+                    GiveSkillItem(player, "scrap", UnityEngine.Random.Range(3, 9));
+
+                if (UnityEngine.Random.Range(0f, 1f) < componentChance)
+                {
+                    string[] components = { "gears", "metalpipe", "metalspring", "sewingkit", "sheetmetal", "rope", "metalblade" };
+                    GiveSkillItem(player, components[UnityEngine.Random.Range(0, components.Length)], 1);
+                }
+            }
+            else
+            {
+                float chance = Mathf.Clamp01(lootRank * 0.004f + compRank * 0.04f);
+                if (UnityEngine.Random.Range(0f, 1f) < chance)
+                {
+                    string[] rewards = { "scrap", "gears", "metalpipe", "metalspring", "sewingkit" };
+                    string reward = rewards[UnityEngine.Random.Range(0, rewards.Length)];
+                    GiveSkillItem(player, reward, reward == "scrap" ? UnityEngine.Random.Range(2, 6) : 1);
+                }
+            }
+        }
+
+        private void OnEntityDeath(BaseCombatEntity entity, HitInfo info)
+        {
+            BasePlayer player = info == null ? null : info.InitiatorPlayer;
+            if (player == null || !player.userID.IsSteamId() || entity == null) return;
+
+            if (entity is NPCPlayer || entity is BaseAnimalNPC)
+            {
+                AddXp(player, 65f);
+                int vampRank = GetSkill(player.userID, "vamp");
+                if (vampRank > 0) player.Heal(vampRank * 8f);
+                GrantBonusLoot(player, false);
+            }
+            else if (!string.IsNullOrEmpty(entity.ShortPrefabName) && entity.ShortPrefabName.Contains("barrel"))
+            {
+                AddXp(player, 25f);
+                GrantBonusLoot(player, true);
+            }
+        }
+
+        private bool IsNpcOrAnimal(BaseCombatEntity entity)
+        {
+            return entity is NPCPlayer || entity is BaseAnimalNPC;
+        }
+
+        private void OnEntityTakeDamage(BaseCombatEntity entity, HitInfo info)
+        {
+            if (entity == null || info == null) return;
+
+            BasePlayer attacker = info.InitiatorPlayer;
+            BasePlayer victim = entity as BasePlayer;
+
+            if (attacker != null && attacker.userID.IsSteamId() && IsNpcOrAnimal(entity))
+            {
+                int damageRank = GetSkill(attacker.userID, "dmg");
+                int combatRank = GetTabRank(attacker.userID, 1);
+                float multiplier = 1f + damageRank * 0.12f + combatRank * 0.003f;
+
+                Item held = attacker.GetActiveItem();
+                string weapon = held == null || held.info == null ? "" : held.info.shortname;
+                int explosiveRank = GetSkill(attacker.userID, "boom");
+                int assaultRank = GetSkill(attacker.userID, "bleed");
+
+                if (explosiveRank > 0 &&
+                    (weapon.Contains("explosive") || weapon.Contains("rocket") || weapon.Contains("grenade")))
+                    multiplier += explosiveRank * 0.15f;
+
+                if (assaultRank > 0 && (weapon.StartsWith("shotgun.") || weapon.StartsWith("smg.")))
+                    multiplier += assaultRank * 0.20f;
+
+                info.damageTypes.ScaleAll(multiplier);
+
+                int criticalRank = GetSkill(attacker.userID, "crit");
+                if (criticalRank > 0 && UnityEngine.Random.Range(0, 100) < criticalRank * 12)
+                    info.damageTypes.ScaleAll(1.5f);
+            }
+
+            if (victim != null && victim.userID.IsSteamId() && attacker != null && !attacker.userID.IsSteamId())
+            {
+                int defenseRank = GetSkill(victim.userID, "def");
+                int defenseTreeRank = GetTabRank(victim.userID, 2);
+                float reduction = defenseRank * 0.10f + defenseTreeRank * 0.002f;
+
+                int thornsRank = GetSkill(victim.userID, "thorns");
+                if (thornsRank > 0 && UnityEngine.Random.Range(0, 100) < thornsRank * 5)
+                {
+                    info.damageTypes.ScaleAll(0f);
+                    return;
+                }
+
+                if (victim.GetMounted() != null)
+                    reduction += GetTabRank(victim.userID, 5) * 0.003f;
+
+                info.damageTypes.ScaleAll(Mathf.Max(0.20f, 1f - Mathf.Min(0.75f, reduction)));
+            }
+
+            BaseVehicle vehicle = entity as BaseVehicle;
+            if (vehicle != null && vehicle.allMountPoints != null)
+            {
+                foreach (var point in vehicle.allMountPoints)
+                {
+                    if (point == null || point.mountable == null) continue;
+                    BasePlayer occupant = point.mountable.GetMounted() as BasePlayer;
+                    if (occupant == null || !occupant.userID.IsSteamId()) continue;
+
+                    int vehicleRank = GetTabRank(occupant.userID, 5);
+                    if (vehicleRank > 0)
+                        info.damageTypes.ScaleAll(1f - Mathf.Min(0.30f, vehicleRank * 0.005f));
+                    break;
+                }
+            }
+        }
+
+        private void OnWeaponFired(BaseProjectile projectile, BasePlayer player, ItemModProjectile component, ProtoBuf.ProjectileShoot projectiles)
+        {
+            if (projectile == null || player == null || !player.userID.IsSteamId()) return;
+
+            int ammoRank = GetSkill(player.userID, "ammo");
+            if (ammoRank <= 0 || UnityEngine.Random.Range(0, 100) >= ammoRank * 15) return;
+
+            // This hook runs before the shot is processed. Refund one round on the next tick.
+            timer.Once(0f, () =>
+            {
+                if (projectile == null || projectile.IsDestroyed || projectile.primaryMagazine == null) return;
+                var magazine = projectile.primaryMagazine;
+                if (magazine.contents < magazine.capacity)
+                {
+                    magazine.contents++;
+                    projectile.SendNetworkUpdateImmediate();
+                }
+            });
+        }
+
+        private object OnHealingItemUse(MedicalTool tool, BasePlayer fromPlayer, IMedicalToolTarget target)
+        {
+            if (fromPlayer == null || target == null || !fromPlayer.userID.IsSteamId()) return null;
+
+            BasePlayer healedPlayer = target.GetEntity() as BasePlayer;
+            if (healedPlayer == null) return null;
+
+            int oldMedicRank = GetSkill(fromPlayer.userID, "meds");
+            int medicalRank = GetTabRank(fromPlayer.userID, 4);
+            float bonusHeal = oldMedicRank * 2f + medicalRank * 0.08f;
+            if (bonusHeal > 0f)
+            {
+                timer.Once(0.1f, () =>
+                {
+                    if (healedPlayer != null && !healedPlayer.IsDestroyed && !healedPlayer.IsDead())
+                        healedPlayer.Heal(bonusHeal);
+                });
+            }
+            return null;
+        }
+
+        private object OnItemCraft(ItemCraftTask task, BasePlayer player, Item fromTempBlueprint)
+        {
+            if (task == null || player == null || !player.userID.IsSteamId()) return null;
+
+            int craftRank = GetSkill(player.userID, "craft");
+            int engineeringRank = GetTabRank(player.userID, 6);
+            float reduction = Mathf.Clamp(craftRank * 0.05f + engineeringRank * 0.0035f, 0f, 0.40f);
+            if (reduction > 0f) TryReduceCraftTime(task, reduction);
+            return null;
+        }
+
+        private void TryReduceCraftTime(ItemCraftTask task, float reduction)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            System.Type type = typeof(ItemCraftTask);
+            FieldInfo field = type.GetField("endTime", flags) ?? type.GetField("EndTime", flags);
+
+            if (field != null && field.FieldType == typeof(float) && !field.IsInitOnly)
+            {
+                float endTime = (float)field.GetValue(task);
+                float now = Time.realtimeSinceStartup;
+                if (endTime > now)
+                    field.SetValue(task, now + (endTime - now) * (1f - reduction));
+                return;
+            }
+
+            PropertyInfo property = type.GetProperty("endTime", flags) ?? type.GetProperty("EndTime", flags);
+            if (property != null && property.CanRead && property.CanWrite && property.PropertyType == typeof(float))
+            {
+                float endTime = (float)property.GetValue(task, null);
+                float now = Time.realtimeSinceStartup;
+                if (endTime > now)
+                    property.SetValue(task, now + (endTime - now) * (1f - reduction), null);
+            }
+        }
+
+        private void OnItemCraftFinished(ItemCraftTask task, Item item, ItemCrafter crafter)
+        {
+            BasePlayer player = crafter == null ? null : crafter.owner;
+            if (player == null || item == null) return;
+            AddXp(player, Mathf.Max(1, item.amount) * 2f);
+        }
+
+        private void OnEntityMounted(BaseMountable mountable, BasePlayer player)
+        {
+            if (mountable == null || player == null || !player.userID.IsSteamId()) return;
+
+            int vehicleRank = GetTabRank(player.userID, 5);
+            if (vehicleRank <= 0) return;
+
+            float now = Time.realtimeSinceStartup;
+            float last;
+            if (_mountXpCooldown.TryGetValue(player.userID, out last) && now - last < 120f) return;
+
+            _mountXpCooldown[player.userID] = now;
+            AddXp(player, 8f + vehicleRank * 0.10f);
         }
     }
 }
-
