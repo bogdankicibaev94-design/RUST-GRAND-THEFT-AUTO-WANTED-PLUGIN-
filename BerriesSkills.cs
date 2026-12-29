@@ -138,6 +138,16 @@ namespace Oxide.Plugins
                 new int[] { 0, 0, 1, 2, 3, 3 },
                 new int[] { 0, 0, 1, 2, 3, 4, 5 }
             };
+            int[][] descriptionOrder =
+            {
+                new int[] { 0, 4, 13, 14, 1, 5, 15, 16, 3, 17, 18, 19, 6, 7, 8, 9, 2, 10, 11, 12 },
+                new int[] { 0, 5, 7, 8, 1, 6, 9, 10, 2, 11, 12, 13, 3, 14, 15, 16, 4, 17, 18, 19 },
+                new int[] { 0, 5, 7, 8, 2, 6, 9, 10, 3, 11, 12, 13, 4, 14, 15, 16, 1, 17, 18, 19 },
+                new int[] { 0, 4, 7, 8, 1, 5, 9, 10, 13, 14, 15, 16, 2, 6, 11, 12, 3, 17, 18, 19 },
+                new int[] { 0, 3, 7, 8, 1, 5, 11, 13, 2, 6, 12, 19, 4, 9, 10, 14, 15, 16, 17, 18 },
+                new int[] { 0, 3, 4, 7, 1, 8, 9, 13, 2, 10, 14, 15, 5, 11, 16, 17, 6, 12, 18, 19 },
+                new int[] { 0, 3, 7, 13, 1, 4, 8, 14, 6, 10, 11, 18, 5, 2, 9, 15, 12, 16, 17, 19 }
+            };
             for (int tab = 0; tab < SkillTabCount; tab++)
             {
                 List<SkillNode> nodes = tree.FindAll(x => x.Tab == tab);
@@ -154,7 +164,7 @@ namespace Oxide.Plugins
                         node.Row = row;
                         node.Column = column;
                         node.Max = GetSkillMaxRank(node.Id);
-                        node.Desc = SkillDescriptions[tab][cursor - 1];
+                        node.Desc = SkillDescriptions[tab][descriptionOrder[tab][cursor - 1]];
                         node.X = (1f - rowCounts[row] * CardWidth - (rowCounts[row] - 1) * CardGap) * 0.5f + column * (CardWidth + CardGap);
                         node.Y = 0.665f - row * 0.132f;
                         node.ParentId = row == 0 ? "" : previous[parents[row][column]].Id;
@@ -524,12 +534,17 @@ namespace Oxide.Plugins
         private void AddXp(BasePlayer player, float amount)
         {
             if (player == null || !player.userID.IsSteamId() || amount <= 0f) return;
-
             PlayerData data = GetData(player.userID);
-            int luckRank = GetSkill(player.userID, "luck");
-            int lootRank = GetTabRank(player.userID, 3);
-            float multiplier = 1f + luckRank * 0.25f + lootRank * 0.002f;
-            data.Xp += amount * multiplier;
+            float multiplier = 1f
+                + GetSkill(player.userID, "luck") * 0.20f
+                + GetSkill(player.userID, "luck_coin") * 0.05f
+                + GetSkill(player.userID, "luck_gold") * 0.08f
+                + GetSkill(player.userID, "luck_master") * 0.10f
+                + GetSkill(player.userID, "craft") * 0.04f
+                + GetSkill(player.userID, "craft_speed") * 0.03f
+                + GetSkill(player.userID, "craft_expert") * 0.05f
+                + GetSkill(player.userID, "craft_master") * 0.06f;
+            data.Xp += amount * Mathf.Min(1.75f, multiplier);
 
             bool leveled = false;
             while (data.Xp >= data.Level * 100f && data.Level < 1000)
@@ -539,7 +554,6 @@ namespace Oxide.Plugins
                 data.Points += 2;
                 leveled = true;
             }
-
             if (leveled)
             {
                 PlayFx(player, "assets/prefabs/misc/xmas/presents/effects/unwrap.prefab");
@@ -966,30 +980,41 @@ namespace Oxide.Plugins
             foreach (BasePlayer player in BasePlayer.activePlayerList)
             {
                 if (player == null || !player.IsConnected || player.IsDead()) continue;
+                ulong uid = player.userID;
 
-                int medicalRank = GetTabRank(player.userID, 4);
-                if (medicalRank > 0)
-                {
-                    float heal = Mathf.Min(2.5f, medicalRank * 0.04f);
-                    if (heal > 0f) player.Heal(heal);
-                }
+                float heal = GetSkill(uid, "med_firstaid") * 0.35f
+                    + GetSkill(uid, "health_regen") * 0.20f
+                    + GetSkill(uid, "regen") * 0.15f
+                    + GetSkill(uid, "regen_mend") * 0.20f;
+                if (player.health < 40f)
+                    heal += GetSkill(uid, "med_emergency") * 0.45f
+                        + GetSkill(uid, "health_master") * 0.35f;
+                if (player.GetMounted() != null)
+                    heal += GetSkill(uid, "veh_survival") * 0.25f;
+                if (heal > 0f) player.Heal(Mathf.Min(2f, heal));
 
                 if (player.metabolism != null)
                 {
-                    int radRank = GetSkill(player.userID, "rad") + GetTabRank(player.userID, 2) / 8 + GetTabRank(player.userID, 4) / 8;
+                    int radRank = GetSkill(uid, "rad") + GetSkill(uid, "rad_filter")
+                        + GetSkill(uid, "rad_control") + GetSkill(uid, "rad_master")
+                        + GetSkill(uid, "rad_purify") + GetSkill(uid, "rad_filter_2")
+                        + GetSkill(uid, "rad_cleanse") + GetSkill(uid, "rad_master_2");
                     if (radRank > 0)
                     {
+                        float reduction = 0.06f + radRank * 0.04f;
                         player.metabolism.radiation_poison.value = Mathf.Max(
-                            0f, player.metabolism.radiation_poison.value - radRank * 0.15f
-                        );
+                            0f, player.metabolism.radiation_poison.value - reduction);
                     }
 
-                    int regenRank = GetSkill(player.userID, "regen") + GetTabRank(player.userID, 2) / 8 + GetTabRank(player.userID, 4) / 8;
-                    if (regenRank > 0)
-                    {
-                        player.metabolism.calories.value = Mathf.Min(500f, player.metabolism.calories.value + regenRank * 1.5f);
-                        player.metabolism.hydration.value = Mathf.Min(500f, player.metabolism.hydration.value + regenRank * 1.5f);
-                    }
+                    float calories = GetSkill(uid, "nutrition") * 0.7f
+                        + GetSkill(uid, "regen_nutrition") * 0.6f
+                        + GetSkill(uid, "survival_master") * 0.5f;
+                    float hydration = GetSkill(uid, "metabolism") * 0.7f
+                        + GetSkill(uid, "hydration") * 0.8f
+                        + GetSkill(uid, "regen_adaptive") * 0.6f
+                        + GetSkill(uid, "survival_master") * 0.5f;
+                    player.metabolism.calories.value = Mathf.Min(500f, player.metabolism.calories.value + calories);
+                    player.metabolism.hydration.value = Mathf.Min(250f, player.metabolism.hydration.value + hydration);
                 }
             }
         }
@@ -998,52 +1023,77 @@ namespace Oxide.Plugins
         {
             BasePlayer player = entity as BasePlayer;
             if (player == null || item == null || item.info == null) return;
+            ulong uid = player.userID;
+            string name = item.info.shortname;
+            float multiplier = 1f;
 
-            string shortname = item.info.shortname;
-            int woodRank = GetSkill(player.userID, "wood");
-            int oreRank = GetSkill(player.userID, "ore");
-            int sulfurRank = GetSkill(player.userID, "sulfur");
-            int smeltRank = GetSkill(player.userID, "smelt");
-            int harvestRank = GetTabRank(player.userID, 0);
-
-            float multiplier = 1f + harvestRank * 0.005f;
-            if (shortname == "wood") multiplier += woodRank * 0.20f;
-            if (shortname.Contains("ore")) multiplier += oreRank * 0.20f;
-            if (shortname == "sulfur.ore") multiplier += sulfurRank * 0.25f;
+            if (name == "wood")
+            {
+                multiplier += GetSkill(uid, "wood") * 0.25f;
+                multiplier += GetSkill(uid, "wood_forest") * 0.10f;
+                if (GetSkill(uid, "wood_timber") > 0 && UnityEngine.Random.Range(0f, 1f) < 0.18f)
+                    GiveSkillItem(player, "wood", UnityEngine.Random.Range(20, 51));
+                if (GetSkill(uid, "wood_ancient") > 0 && UnityEngine.Random.Range(0f, 1f) < 0.10f)
+                    GiveSkillItem(player, "charcoal", UnityEngine.Random.Range(5, 16));
+            }
+            else if (name == "metal.ore")
+            {
+                multiplier += GetSkill(uid, "ore") * 0.20f + GetSkill(uid, "ore_expert") * 0.10f;
+                if (GetSkill(uid, "ore_vein") > 0 && UnityEngine.Random.Range(0f, 1f) < 0.20f)
+                    GiveSkillItem(player, "metal.fragments", UnityEngine.Random.Range(8, 21));
+                if (GetSkill(uid, "smelt") > 0 && UnityEngine.Random.Range(0f, 1f) < 0.15f)
+                    GiveSkillItem(player, "metal.fragments", UnityEngine.Random.Range(5, 16));
+            }
+            else if (name == "sulfur.ore")
+            {
+                multiplier += GetSkill(uid, "sulfur") * 0.20f + GetSkill(uid, "sulfur_refine") * 0.12f
+                    + GetSkill(uid, "sulfur_master") * 0.10f;
+                if (GetSkill(uid, "sulfur_blast") > 0 && UnityEngine.Random.Range(0f, 1f) < 0.08f)
+                    GiveSkillItem(player, "gunpowder", UnityEngine.Random.Range(20, 41));
+            }
+            else if (name == "hq.metal.ore")
+            {
+                multiplier += GetSkill(uid, "smelt_fast") * 0.25f;
+                if (GetSkill(uid, "smelt_hot") > 0 && UnityEngine.Random.Range(0f, 1f) < 0.07f)
+                    GiveSkillItem(player, "metal.refined", 1);
+                if (GetSkill(uid, "ore_geologist") > 0 && UnityEngine.Random.Range(0f, 1f) < 0.15f)
+                    GiveSkillItem(player, "hq.metal.ore", 1);
+            }
 
             if (multiplier > 1f)
                 item.amount = Mathf.Max(1, Mathf.CeilToInt(item.amount * multiplier));
-
-            if (smeltRank > 0 && shortname.Contains("ore") &&
-                UnityEngine.Random.Range(0, 100) < smeltRank * 15)
-            {
-                Item extraMetal = ItemManager.CreateByName("metal.fragments", Mathf.Max(5, item.amount / 3));
-                if (extraMetal != null) player.GiveItem(extraMetal);
-            }
-
-            AddXp(player, 12f);
+            if (GetSkill(uid, "smelt_master") > 0 && (name == "metal.ore" || name == "hq.metal.ore"))
+                AddXp(player, 4f);
+            AddXp(player, 10f);
         }
 
         private object OnItemPickup(Item item, BasePlayer player)
         {
             if (item == null || item.info == null || player == null) return null;
-            int rank = GetSkill(player.userID, "pickup");
-            if (rank <= 0) return null;
-
+            ulong uid = player.userID;
             string name = item.info.shortname;
             bool resource = name == "wood" || name == "stones" || name == "metal.fragments" ||
                 name == "metal.refined" || name == "sulfur" || name == "sulfur.ore" ||
                 name == "metal.ore" || name == "hq.metal.ore" || name == "scrap" ||
                 name == "cloth" || name == "leather" || name == "lowgradefuel";
+            if (!resource) return null;
 
-            if (resource)
+            float multiplier = 1f + GetSkill(uid, "pickup") * 0.20f;
+            if (name == "scrap") multiplier += GetSkill(uid, "pickup_sweeper") * 0.25f;
+            if (name == "cloth" || name == "leather") multiplier += GetSkill(uid, "pickup_scavenger") * 0.25f;
+            int extraAmount = Mathf.CeilToInt(item.amount * (multiplier - 1f));
+            if (extraAmount > 0)
             {
-                int extraAmount = Mathf.CeilToInt(item.amount * rank * 0.30f);
-                if (extraAmount > 0)
-                {
-                    Item extra = ItemManager.CreateByItemID(item.info.itemid, extraAmount, item.skin);
-                    if (extra != null) player.GiveItem(extra);
-                }
+                Item extra = ItemManager.CreateByItemID(item.info.itemid, extraAmount, item.skin);
+                if (extra != null) player.GiveItem(extra);
+            }
+
+            if (GetSkill(uid, "pickup_magnet") > 0 &&
+                (name == "metal.fragments" || name == "metal.refined" || name == "gears" || name == "metalpipe") &&
+                UnityEngine.Random.Range(0f, 1f) < 0.12f)
+            {
+                string[] components = { "gears", "metalpipe", "metalspring", "sewingkit", "sheetmetal" };
+                GiveSkillItem(player, components[UnityEngine.Random.Range(0, components.Length)], 1);
             }
             return null;
         }
@@ -1058,34 +1108,39 @@ namespace Oxide.Plugins
         private void GrantBonusLoot(BasePlayer player, bool fromBarrel)
         {
             if (player == null) return;
-
-            int lootRank = GetTabRank(player.userID, 3);
-            int scrapRank = GetSkill(player.userID, "scrap");
-            int compRank = GetSkill(player.userID, "comp");
-
+            ulong uid = player.userID;
             if (fromBarrel)
             {
-                float scrapChance = Mathf.Clamp01(scrapRank * 0.15f + lootRank * 0.003f);
-                float componentChance = Mathf.Clamp01(compRank * 0.12f + lootRank * 0.003f);
-
-                if (UnityEngine.Random.Range(0f, 1f) < scrapChance)
-                    GiveSkillItem(player, "scrap", UnityEngine.Random.Range(3, 9));
-
-                if (UnityEngine.Random.Range(0f, 1f) < componentChance)
+                float scrapChance = GetSkill(uid, "scrap") * 0.18f
+                    + GetSkill(uid, "scrap_hunter") * 0.16f
+                    + GetSkill(uid, "craft_expert") * 0.05f;
+                float componentChance = GetSkill(uid, "comp") * 0.15f
+                    + GetSkill(uid, "comp_scavenger") * 0.12f
+                    + GetSkill(uid, "comp_master") * 0.08f;
+                if (UnityEngine.Random.Range(0f, 1f) < Mathf.Min(0.75f, scrapChance))
+                    GiveSkillItem(player, "scrap", UnityEngine.Random.Range(3, 10) + GetSkill(uid, "scrap_master") * 3);
+                if (UnityEngine.Random.Range(0f, 1f) < Mathf.Min(0.65f, componentChance))
                 {
                     string[] components = { "gears", "metalpipe", "metalspring", "sewingkit", "sheetmetal", "rope", "metalblade" };
-                    GiveSkillItem(player, components[UnityEngine.Random.Range(0, components.Length)], 1);
+                    string reward = components[UnityEngine.Random.Range(0, components.Length)];
+                    GiveSkillItem(player, reward, 1 + GetSkill(uid, "comp_master"));
                 }
             }
             else
             {
-                float chance = Mathf.Clamp01(lootRank * 0.004f + compRank * 0.04f);
-                if (UnityEngine.Random.Range(0f, 1f) < chance)
+                float scrapChance = GetSkill(uid, "scrap_greed") * 0.16f + GetSkill(uid, "luck_coin") * 0.08f;
+                if (UnityEngine.Random.Range(0f, 1f) < scrapChance)
+                    GiveSkillItem(player, "scrap", UnityEngine.Random.Range(2, 6) + GetSkill(uid, "scrap_master") * 2);
+                float compChance = GetSkill(uid, "comp_technician") * 0.12f + GetSkill(uid, "comp_master") * 0.08f;
+                if (UnityEngine.Random.Range(0f, 1f) < compChance)
                 {
-                    string[] rewards = { "scrap", "gears", "metalpipe", "metalspring", "sewingkit" };
-                    string reward = rewards[UnityEngine.Random.Range(0, rewards.Length)];
-                    GiveSkillItem(player, reward, reward == "scrap" ? UnityEngine.Random.Range(2, 6) : 1);
+                    string[] rewards = { "gears", "metalpipe", "metalspring", "sewingkit", "sheetmetal" };
+                    GiveSkillItem(player, rewards[UnityEngine.Random.Range(0, rewards.Length)], 1);
                 }
+                if (GetSkill(uid, "luck_gold") > 0 && UnityEngine.Random.Range(0f, 1f) < 0.05f)
+                    GiveSkillItem(player, "metal.refined", 1);
+                if (GetSkill(uid, "luck_master") > 0 && UnityEngine.Random.Range(0f, 1f) < 0.025f)
+                    GiveSkillItem(player, "supply.signal", 1);
             }
         }
 
@@ -1093,17 +1148,28 @@ namespace Oxide.Plugins
         {
             BasePlayer player = info == null ? null : info.InitiatorPlayer;
             if (player == null || !player.userID.IsSteamId() || entity == null) return;
+            ulong uid = player.userID;
 
-            if (entity is NPCPlayer || entity is BaseAnimalNPC)
+            if (entity is NPCPlayer || entity is BaseAnimalNPC || entity is BradleyAPC)
             {
-                AddXp(player, 65f);
-                int vampRank = GetSkill(player.userID, "vamp");
-                if (vampRank > 0) player.Heal(vampRank * 8f);
+                AddXp(player, entity is BradleyAPC ? 110f : 65f);
+                bool animal = entity is BaseAnimalNPC;
+                bool scientist = entity is NPCPlayer && !string.IsNullOrEmpty(entity.ShortPrefabName) && entity.ShortPrefabName.Contains("scientist");
+                int heal = GetSkill(uid, "vamp") * 6;
+                if (animal) heal += GetSkill(uid, "vamp_blood") * 5;
+                Item held = player.GetActiveItem();
+                string weapon = held == null || held.info == null ? "" : held.info.shortname;
+                if (weapon.Contains("knife") || weapon.Contains("machete") || weapon.Contains("sword"))
+                    heal += GetSkill(uid, "vamp_reaper") * 5;
+                if (scientist && (entity.ShortPrefabName.Contains("heavy") || entity.ShortPrefabName.Contains("oilrig")))
+                    heal += GetSkill(uid, "vamp_master") * 8;
+                if (GetSkill(uid, "med_field") > 0) heal += GetSkill(uid, "med_field") * 3;
+                if (heal > 0) player.Heal(heal);
                 GrantBonusLoot(player, false);
             }
             else if (!string.IsNullOrEmpty(entity.ShortPrefabName) && entity.ShortPrefabName.Contains("barrel"))
             {
-                AddXp(player, 25f);
+                AddXp(player, 25f + GetSkill(uid, "craft_speed") * 5f);
                 GrantBonusLoot(player, true);
             }
         }
