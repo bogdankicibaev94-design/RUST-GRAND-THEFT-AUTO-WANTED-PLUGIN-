@@ -5,7 +5,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta25")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta26")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -55,7 +55,6 @@ namespace Oxide.Plugins
         private class WantedCargoHeli
         {
             public BaseEntity Controller; public ScrapTransportHelicopter Vehicle;
-            public Component AiController;
             public BasePlayer Target;
             public List<HumanNPC> Crew = new List<HumanNPC>();
             public List<HumanNPC> DeckCrew = new List<HumanNPC>();
@@ -236,7 +235,7 @@ namespace Oxide.Plugins
                 if (e == null || e.IsDestroyed) continue;
                 var vehicle = e as BaseVehicle;
                 string prefabName = (e.ShortPrefabName ?? string.Empty).ToLowerInvariant();
-                bool wantedAircraft = prefabName.Contains("attackhelicopter") || prefabName.Contains("ch47");
+                bool wantedAircraft = prefabName.Contains("attackhelicopter") || prefabName.Contains("ch47") || prefabName.Contains("scraptransporthelicopter");
                 if (vehicle != null && !wantedAircraft)
                 {
                     // Wanted cars are world vehicles, not temporary NPC entities.
@@ -2035,69 +2034,11 @@ namespace Oxide.Plugins
             });
         }
 
-        private Component FindChinookAiController(BaseEntity heli)
-        {
-            if (heli == null || heli.IsDestroyed) return null;
-            Component[] components = heli.GetComponentsInChildren<Component>(true);
-            foreach (Component component in components)
-            {
-                if (component == null) continue;
-                string typeName = component.GetType().Name;
-                if (typeName.IndexOf("COWHelicopterAIController", StringComparison.OrdinalIgnoreCase) >= 0)
-                    return component;
-            }
-            return null;
-        }
+        
 
-        private bool InvokeChinookVectorMethod(Component controller, string[] methodNames, Vector3 position)
-        {
-            if (controller == null) return false;
-            foreach (string methodName in methodNames)
-            {
-                MethodInfo[] methods = controller.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                foreach (MethodInfo method in methods)
-                {
-                    if (!string.Equals(method.Name, methodName, StringComparison.OrdinalIgnoreCase)) continue;
-                    ParameterInfo[] parameters = method.GetParameters();
-                    if (parameters.Length != 1 || parameters[0].ParameterType != typeof(Vector3)) continue;
-                    try
-                    {
-                        method.Invoke(controller, new object[] { position });
-                        return true;
-                    }
-                    catch (Exception ex)
-                    {
-                        Puts("[BerriesWanted][COW_COMMAND_FAILED] method=" + methodName + " error=" + ex.GetBaseException().Message);
-                    }
-                }
-            }
-            return false;
-        }
+        
 
-        private void SetChinookHoverHeight(Component controller, float height)
-        {
-            if (controller == null) return;
-            MethodInfo minHover = controller.GetType().GetMethod("SetMinHoverHeight",
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(float) }, null);
-            if (minHover != null)
-            {
-                try { minHover.Invoke(controller, new object[] { height }); }
-                catch (Exception ex) { Puts("[BerriesWanted][COW_HOVER_HEIGHT_FAILED] " + ex.GetBaseException().Message); }
-            }
-            string[] names = { "hoverHeight", "minHoverHeight", "targetHoverHeight", "altitudeProtection" };
-            Type type = controller.GetType();
-            foreach (string name in names)
-            {
-                try
-                {
-                    FieldInfo field = type.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (field != null && field.FieldType == typeof(float)) field.SetValue(controller, height);
-                    PropertyInfo property = type.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (property != null && property.CanWrite && property.PropertyType == typeof(float)) property.SetValue(controller, height, null);
-                }
-                catch { }
-            }
-        }
+        
 
         private bool TryGetNearestOilRig(Vector3 from, out Vector3 position, out string monumentName)
         {
@@ -2421,6 +2362,22 @@ namespace Oxide.Plugins
         private void BeginWantedAircraftCrash(BaseEntity aircraft, string reason)
         {
             if (aircraft == null || aircraft.IsDestroyed) return;
+            BaseVehicle vehicle = aircraft as BaseVehicle;
+            object engineController = vehicle == null ? null : (object)vehicle.engineController;
+            if (engineController != null)
+            {
+                string[] stopNames = { "StopEngine", "FinishStoppingEngine", "Shutdown", "Stop" };
+                foreach (string methodName in stopNames)
+                {
+                    MethodInfo method = engineController.GetType().GetMethod(methodName,
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                        null, Type.EmptyTypes, null);
+                    if (method == null) continue;
+                    try { method.Invoke(engineController, null); } catch { }
+                    break;
+                }
+            }
+
             Rigidbody body = aircraft.GetComponent<Rigidbody>();
             if (body != null)
             {
@@ -2874,13 +2831,13 @@ namespace Oxide.Plugins
 
                 for (int i = state.CargoHelis.Count - 1; i >= 0; i--)
                 {
-                    WantedCargoHeli chinook = state.CargoHelis[i];
-                    if (chinook == null || chinook.Controller == null || chinook.Controller.IsDestroyed)
+                    WantedCargoHeli cargoHeli = state.CargoHelis[i];
+                    if (cargoHeli == null || cargoHeli.Controller == null || cargoHeli.Controller.IsDestroyed)
                     {
                         state.CargoHelis.RemoveAt(i);
                         continue;
                     }
-                    TickCargoHeli(state, chinook, now);
+                    TickCargoHeli(state, cargoHeli, now);
                 }
             }
         }
