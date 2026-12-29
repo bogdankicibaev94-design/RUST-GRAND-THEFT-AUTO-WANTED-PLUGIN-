@@ -1438,59 +1438,15 @@ namespace Oxide.Plugins
         private void DressSci(HumanNPC npc, int tier, bool isDriver)
         {
             if (npc == null || npc.IsDestroyed || npc.IsDead()) return;
+            if (tier >= 6 || (npc.ShortPrefabName != null && npc.ShortPrefabName.Contains("heavy"))) return;
 
-            string prefabName = npc.ShortPrefabName ?? string.Empty;
-
-            // Heavy scientists retain their native heavy armor and equipment.
-            if (tier >= 6 || prefabName.Contains("heavy")) return;
-
-            // These are distinct specialist divisions: never overwrite their native faction look
-            // with the random black tactical Road squad outfits.
-            if (prefabName.Contains("arctic"))
-            {
-                ApplyScientistSuit(npc, "hazmatsuit_scientist_arctic", "ARCTIC", 0);
-                return;
-            }
-            if (prefabName.Contains("oilrig"))
-            {
-                ApplyScientistSuit(npc, "hazmatsuit_scientist_naval", "NAVAL", 0);
-                return;
-            }
-
-            // Only regular road-response scientists receive one of the five black / black-red presets.
             int preset = UnityEngine.Random.Range(0, 5);
-            timer.Once(0.75f, () => ApplyScientistLoadout(npc, "ROAD", preset, 0));
-        }
+            string division = "ROAD";
+            string prefabName = npc.ShortPrefabName ?? string.Empty;
+            if (prefabName.Contains("arctic")) division = "ARCTIC";
+            else if (prefabName.Contains("oilrig")) division = "NAVAL";
 
-        private void ApplyScientistSuit(HumanNPC npc, string shortname, string label, int retry)
-        {
-            if (npc == null || npc.IsDestroyed || npc.IsDead()) return;
-            if (npc.inventory == null || npc.inventory.containerWear == null)
-            {
-                if (retry < 4)
-                    timer.Once(0.25f, () => ApplyScientistSuit(npc, shortname, label, retry + 1));
-                else
-                    Puts($"[BerriesWanted][SUIT_FAILED] division={label}; NPC wear inventory did not initialize.");
-                return;
-            }
-
-            Item suit = ItemManager.CreateByName(shortname, 1);
-            if (suit == null)
-            {
-                Puts($"[BerriesWanted][SUIT_ITEM_MISSING] division={label}; item={shortname}.");
-                return;
-            }
-
-            npc.inventory.containerWear.Clear();
-            if (!suit.MoveToContainer(npc.inventory.containerWear))
-            {
-                suit.Remove();
-                Puts($"[BerriesWanted][SUIT_SLOT_FAILED] division={label}; item={shortname}.");
-                return;
-            }
-
-            npc.SendNetworkUpdateImmediate();
-            Puts($"[BerriesWanted][SUIT_APPLIED] division={label}; item={shortname}; npc={npc.ShortPrefabName}.");
+            timer.Once(0.75f, () => ApplyScientistLoadout(npc, division, preset, 0));
         }
 
         private void ApplyScientistLoadout(HumanNPC npc, string division, int preset, int retry)
