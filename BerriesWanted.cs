@@ -1654,24 +1654,32 @@ namespace Oxide.Plugins
                 if (s.Stars == 0) continue;
                 float now = Time.realtimeSinceStartup;
                 float escapeRadius = GetZoneMeters(s.Stars);
+                float distFromLastSearch = GetHorizontalDistance(p.transform.position, s.SearchPos);
                 bool inBase = p.GetBuildingPrivilege() != null && p.GetBuildingPrivilege().IsAuthed(p);
                 bool respondersNearby = HasNearbyWantedResponders(s, p, 220f);
 
-                // Keep the search circle and the named shop marker centered on the moving target,
-                // even while the target is escaping and the wanted timer is counting down.
-                if (now >= s.NextZoneUpdate)
+                // While responders are actively pursuing, the search circle follows the chase.
+                // Once they lose the player, freeze the last-known search point so the player can
+                // actually leave the marked radius before the escape countdown begins.
+                if (respondersNearby && now >= s.NextZoneUpdate)
                 {
                     SetSearchZone(p.transform.position, s);
+                    distFromLastSearch = 0f;
                     s.NextZoneUpdate = now + 1f;
                 }
-                if (!respondersNearby || inBase)
+
+                bool outsideSearchZone = distFromLastSearch > escapeRadius;
+                bool escapeReady = inBase || (outsideSearchZone && !respondersNearby);
+                if (escapeReady)
                 {
                     s.HideTimer += 1f;
                     float need = inBase ? 12f : 16f;
                     if (now >= s.NextUiUpdate)
                     {
                         string hideStatus = inBase ? "УКРЫТИЕ В БАЗЕ..." :
-                            "ПРЕСЛЕДОВАТЕЛЕЙ РЯДОМ НЕТ — " + Mathf.CeilToInt(Mathf.Max(0f, need - s.HideTimer)) + "с";
+                            "ПРЕСЛЕДОВАТЕЛЕЙ НЕТ • ВНЕ ЗОНЫ (" +
+                            Mathf.RoundToInt(distFromLastSearch) + "/" + Mathf.RoundToInt(escapeRadius) + "м) • " +
+                            Mathf.CeilToInt(Mathf.Max(0f, need - s.HideTimer)) + "с";
                         DrawStars(p, s.Stars, hideStatus, s.HideTimer / need);
                         s.NextUiUpdate = now + 2f;
                     }
@@ -1700,7 +1708,11 @@ namespace Oxide.Plugins
                     s.HideTimer = 0f;
                     if (now >= s.NextUiUpdate)
                     {
-                        DrawStars(p, s.Stars, "ПРЕСЛЕДОВАТЕЛИ ОБНАРУЖЕНЫ • " + Mathf.RoundToInt(escapeRadius) + "м", 0f);
+                        string chaseStatus = respondersNearby
+                            ? "ПРЕСЛЕДОВАТЕЛИ ОБНАРУЖЕНЫ • " + Mathf.RoundToInt(escapeRadius) + "м"
+                            : "ВЫЙДИТЕ ИЗ ЗОНЫ ПОИСКА (" + Mathf.RoundToInt(distFromLastSearch) +
+                                "/" + Mathf.RoundToInt(escapeRadius) + "м)";
+                        DrawStars(p, s.Stars, chaseStatus, 0f);
                         s.NextUiUpdate = now + 2f;
                     }
                     if (now >= s.NextWave)
