@@ -251,7 +251,7 @@ namespace Oxide.Plugins
                 }
             });
 
-            string scrollContent = UiName + ".Scroll";
+            string scrollContent = UiName + ".Scroll___Content";
             var playerData = GetPlayerData(player.userID, false);
             for (int slot = 1; slot <= SlotCount; slot++)
             {
