@@ -1715,7 +1715,7 @@ namespace Oxide.Plugins
                         DrawStars(p, s.Stars, chaseStatus, 0f);
                         s.NextUiUpdate = now + 2f;
                     }
-                    if (now >= s.NextWave)
+                    if (respondersNearby && now >= s.NextWave)
                     {
                         s.NextWave = now + WantedWaveInterval;
                         SpawnAllTiers(p, s, true);
@@ -1775,17 +1775,55 @@ namespace Oxide.Plugins
         private Vector3 GetAirSpawnPosition(BasePlayer target, float altitude, float horizontalOffset)
         {
             Vector3 center = target == null ? Vector3.zero : target.transform.position;
-            Vector3 direction = UnityEngine.Random.insideUnitSphere;
-            direction.y = 0f;
-            if (direction.sqrMagnitude < 0.01f) direction = Vector3.forward;
-            direction.Normalize();
-            Vector3 position = center + direction * horizontalOffset;
             float halfMap = TerrainMeta.Size.x * 0.5f - 80f;
-            position.x = Mathf.Clamp(position.x, -halfMap, halfMap);
-            position.z = Mathf.Clamp(position.z, -halfMap, halfMap);
-            float terrain = TerrainMeta.HeightMap.GetHeight(position);
-            position.y = Mathf.Max(center.y + altitude, terrain + altitude);
-            return position;
+
+            // Prefer a dry island position close to the target instead of placing air units offshore.
+            for (int attempt = 0; attempt < 28; attempt++)
+            {
+                Vector3 direction = UnityEngine.Random.insideUnitSphere;
+                direction.y = 0f;
+                if (direction.sqrMagnitude < 0.01f) direction = Vector3.forward;
+                direction.Normalize();
+
+                float distance = horizontalOffset * UnityEngine.Random.Range(0.75f, 1.20f);
+                Vector3 candidate = center + direction * distance;
+                candidate.x = Mathf.Clamp(candidate.x, -halfMap, halfMap);
+                candidate.z = Mathf.Clamp(candidate.z, -halfMap, halfMap);
+
+                float terrain = TerrainMeta.HeightMap.GetHeight(candidate);
+                float water = TerrainMeta.WaterMap.GetHeight(candidate);
+                if (water > terrain + 1.0f) continue;
+
+                candidate.y = Mathf.Max(center.y + altitude, terrain + altitude);
+                return candidate;
+            }
+
+            // If the player is offshore, look for the nearest dry point around the island edge.
+            for (float distance = 90f; distance <= 520f; distance += 20f)
+            {
+                for (int angle = 0; angle < 360; angle += 30)
+                {
+                    Vector3 direction = Quaternion.Euler(0f, angle, 0f) * Vector3.forward;
+                    Vector3 candidate = center + direction * distance;
+                    candidate.x = Mathf.Clamp(candidate.x, -halfMap, halfMap);
+                    candidate.z = Mathf.Clamp(candidate.z, -halfMap, halfMap);
+
+                    float terrain = TerrainMeta.HeightMap.GetHeight(candidate);
+                    float water = TerrainMeta.WaterMap.GetHeight(candidate);
+                    if (water > terrain + 1.0f) continue;
+
+                    candidate.y = Mathf.Max(center.y + altitude, terrain + altitude);
+                    Puts("[BerriesWanted][AIR_SPAWN_DRY_LAND] selected land offset=" +
+                        distance.ToString("0") + "m from target.");
+                    return candidate;
+                }
+            }
+
+            // Ocean-only fallback: keep the response close to the player rather than failing to spawn.
+            Vector3 fallback = center;
+            fallback.y = Mathf.Max(center.y + altitude, TerrainMeta.HeightMap.GetHeight(center) + altitude);
+            PrintWarning("[BerriesWanted][AIR_SPAWN_NO_DRY_LAND] no island surface within 520m; aircraft will spawn above target.");
+            return fallback;
         }
 
         private HumanNPC CreateAirScientist(WantedState state, BasePlayer target, Vector3 position, float health, bool heavy)
