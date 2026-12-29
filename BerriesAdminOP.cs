@@ -55,7 +55,7 @@ namespace Oxide.Plugins
  * 
  */
 
-    [Info("BerriesAdminOP", "HyperX", "27.4.0-beta4")]
+    [Info("BerriesAdminOP", "HyperX", "27.5.0-beta1")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
@@ -163,6 +163,8 @@ namespace Oxide.Plugins
         private int _activeSpawnTab = -1;
         private Dictionary<ulong, float> _lastActionTime = new Dictionary<ulong, float>();
         private const string SettingsDataFile = "BerriesAdminOP_Settings";
+        private const string ChaosChoiceDataFile = "BerriesAdminOP_ChaosSelection";
+        private Dictionary<ulong, int> _chaosChoice = new Dictionary<ulong, int>();
 
         private void Init()
         {
@@ -171,14 +173,21 @@ namespace Oxide.Plugins
             LoadSavedBuildings();
             try
             {
+                var savedChoices = Interface.Oxide.DataFileSystem.ReadObject<Dictionary<ulong, int>>(ChaosChoiceDataFile);
+                if (savedChoices != null) _chaosChoice = savedChoices;
+                foreach (var id in new List<ulong>(_chaosChoice.Keys))
+                    _chaosChoice[id] = Mathf.Clamp(_chaosChoice[id], 0, 26);
+            }
+            catch (System.Exception ex)
+            {
+                _chaosChoice = new Dictionary<ulong, int>();
+                PrintWarning("Не удалось загрузить выбор сценария апокалипсиса: " + ex.Message);
+            }
+            try
+            {
                 var saved = Interface.Oxide.DataFileSystem.ReadObject<Dictionary<string, ActCfg>>(SettingsDataFile);
                 if (saved != null)
-                {
                     _customCfg = saved;
-                    foreach (var key in new List<string>(_customCfg.Keys))
-                        if (key.StartsWith("5_"))
-                            _customCfg.Remove(key);
-                }
             }
             catch (System.Exception ex)
             {
@@ -190,12 +199,7 @@ namespace Oxide.Plugins
         {
             try
             {
-                var persistent = new Dictionary<string, ActCfg>();
-                foreach (var entry in _customCfg)
-                    if (!entry.Key.StartsWith("5_"))
-                        persistent[entry.Key] = entry.Value;
-
-                Interface.Oxide.DataFileSystem.WriteObject(SettingsDataFile, persistent);
+                Interface.Oxide.DataFileSystem.WriteObject(SettingsDataFile, _customCfg);
             }
             catch (System.Exception ex)
             {
@@ -203,7 +207,13 @@ namespace Oxide.Plugins
             }
         }
 
-        private void OnServerSave() { SaveActCfg(); SaveOpAccess(); SaveSavedBuildings(); }
+        private void SaveChaosChoices()
+        {
+            try { Interface.Oxide.DataFileSystem.WriteObject(ChaosChoiceDataFile, _chaosChoice); }
+            catch (System.Exception ex) { PrintError("Не удалось сохранить выбранные сценарии: " + ex.Message); }
+        }
+
+        private void OnServerSave() { SaveActCfg(); SaveOpAccess(); SaveSavedBuildings(); SaveChaosChoices(); }
         private void LoadSavedBuildings()
         {
             try
@@ -289,6 +299,371 @@ namespace Oxide.Plugins
             SaveSavedBuildings();
             DrawOp(p);
         }
+        private string[] GetChaosActionNames()
+        {
+            return new[] {
+                "РАКЕТНЫЙ ДОЖДЬ", "ДОЖДЬ ИЗ HV-РАКЕТ", "ЗАЖИГАТЕЛЬНЫЙ ДОЖДЬ", "ДОЖДЬ ИЗ C4",
+                "ГРАНАТНЫЙ ДОЖДЬ F1", "БОМБАРДИРОВКА ЗАЖИГАТЕЛЯМИ", "ПАДАЮЩИЕ НЕФТЕБОЧКИ",
+                "МИННОЕ ПОЛЕ", "ПОЛЕ КАПКАНОВ", "ВЗРЫВЫ ПО КРУГУ", "МЕГА-ВЗРЫВЫ",
+                "ДЫМОВАЯ ЗАВЕСА", "ФЕЙЕРВЕРКОВЫЙ ШТОРМ", "СНЕЖНЫЙ БУРАН", "ВЗОРВАТЬ МАШИНЫ РЯДОМ",
+                "ОГНЕННОЕ КОЛЬЦО", "МИННАЯ СЕТКА", "КАПКАНЫ ПО КРУГУ", "ДЫМОВОЙ ПЕРИМЕТР",
+                "КОЛЬЦО ИЗ НЕФТЕБОЧЕК", "ЭЛИТНЫЙ КРЕЙТ-КРУГ", "ДОЖДЬ ИЗ КРЕЙТОВ",
+                "ЭСКАДРИЛЬЯ ВЕРТОЛЁТОВ", "БРЭДЛИ-ПАТРУЛЬ", "РАКЕТНЫЙ ЗАЛП", "ОГНЕННАЯ СТЕНА",
+                "ВЗРЫВЫ ВОКРУГ ИГРОКА"
+            };
+        }
+
+        private int GetChaosChoice(ulong userId)
+        {
+            int value;
+            if (!_chaosChoice.TryGetValue(userId, out value)) return 0;
+            return Mathf.Clamp(value, 0, 26);
+        }
+
+        [ConsoleCommand("berries.chaossettings")]
+        private void CmdChaosSettings(ConsoleSystem.Arg arg)
+        {
+            var p = arg.Player();
+            if (p == null || !HasOpAccess(p.userID)) return;
+            _editKey[p.userID] = "chaoslist";
+            DrawOp(p);
+        }
+
+        [ConsoleCommand("berries.chaospick")]
+        private void CmdChaosPick(ConsoleSystem.Arg arg)
+        {
+            var p = arg.Player();
+            int choice;
+            if (p == null || !HasOpAccess(p.userID) || arg.Args == null || arg.Args.Length != 1 ||
+                !int.TryParse(arg.Args[0], out choice) || choice < 0 || choice > 26) return;
+            _chaosChoice[p.userID] = choice;
+            SaveChaosChoices();
+            _editKey[p.userID] = "";
+            DrawOp(p);
+        }
+
+        [ConsoleCommand("berries.chaosgear")]
+        private void CmdChaosGear(ConsoleSystem.Arg arg)
+        {
+            var p = arg.Player();
+            int choice;
+            if (p == null || !HasOpAccess(p.userID) || arg.Args == null || arg.Args.Length != 1 ||
+                !int.TryParse(arg.Args[0], out choice) || choice < 0 || choice > 26) return;
+            _chaosChoice[p.userID] = choice;
+            SaveChaosChoices();
+            _editKey[p.userID] = "5_" + choice;
+            DrawOp(p);
+        }
+
+        [ConsoleCommand("berries.chaosspawn")]
+        private void CmdChaosSpawn(ConsoleSystem.Arg arg)
+        {
+            var p = arg.Player();
+            if (p == null || !HasOpAccess(p.userID)) return;
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            float last;
+            if (_lastActionTime.TryGetValue(p.userID, out last) && now - last < 0.5f) return;
+            _lastActionTime[p.userID] = now;
+            int choice = GetChaosChoice(p.userID);
+            _activeSpawnTab = 5;
+            RunChaosAction(p, choice, GetActCfg(5, choice));
+        }
+
+        private void SpawnChaosFormation(BasePlayer p, string prefab, ActCfg ac, int forcedMode = -1, float height = 0f)
+        {
+            if (p == null || p.IsDestroyed || string.IsNullOrEmpty(prefab) || GameManager.server == null) return;
+            int count = Mathf.Clamp(ac.Count, 1, 50);
+            float radius = Mathf.Clamp(ac.Radius, 5f, 250f);
+            int mode = forcedMode >= 0 ? forcedMode : Mathf.Clamp(ac.ModeA, 0, 5);
+            int width = Mathf.Max(1, Mathf.CeilToInt(Mathf.Sqrt(count)));
+            float spacing = Mathf.Max(3f, (radius * 2f) / Mathf.Max(1, width - 1));
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 offset;
+                if (mode == 1)
+                {
+                    int x = i % width;
+                    int z = i / width;
+                    offset = new Vector3(Random.Range(-radius, radius) + (x - (width - 1) * 0.5f) * 2f, 0f,
+                                         Random.Range(-radius, radius) + (z - (width - 1) * 0.5f) * 2f);
+                }
+                else if (mode == 2 || mode == 4)
+                {
+                    float angle = (i * 360f / Mathf.Max(1, count)) * Mathf.Deg2Rad;
+                    offset = new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
+                }
+                else if (mode == 3)
+                {
+                    int x = i % width;
+                    int z = i / width;
+                    offset = new Vector3((x - (width - 1) * 0.5f) * spacing, 0f, (z - (width - 1) * 0.5f) * spacing);
+                }
+                else if (mode == 5)
+                {
+                    offset = new Vector3((i - (count - 1) * 0.5f) * Mathf.Max(3f, radius / Mathf.Max(1, count)), 0f, 12f);
+                }
+                else
+                {
+                    offset = new Vector3(Random.Range(-radius, radius), 0f, Random.Range(-radius, radius));
+                }
+
+                Vector3 pos = p.transform.position + offset;
+                pos.y = TerrainMeta.HeightMap.GetHeight(pos) + height;
+                var entity = GameManager.server.CreateEntity(prefab, pos, Quaternion.identity);
+                if (entity == null) continue;
+                entity.Spawn();
+                TrackSpawned(entity, true);
+            }
+        }
+
+        private void RunChaosAction(BasePlayer p, int btn, ActCfg ac)
+        {
+            if (p == null || ac == null) return;
+            int count = Mathf.Clamp(ac.Count, 1, 100);
+            float interval = Mathf.Clamp(ac.Interval, 0.05f, 1.5f);
+            float durationStep = Mathf.Max(0.05f, Mathf.Min(interval, ac.Duration / (float)Mathf.Max(1, count)));
+            string rocket = "assets/prefabs/ammo/rocket/rocket_basic.prefab";
+            string hv = "assets/prefabs/ammo/rocket/rocket_hv.prefab";
+            string fireRocket = "assets/prefabs/ammo/rocket/rocket_fire.prefab";
+            string c4 = "assets/prefabs/tools/c4/explosive.timed.deployed.prefab";
+            string f1 = "assets/prefabs/weapons/f1 grenade/grenade.f1.deployed.prefab";
+
+            if (btn == 0 || btn == 1 || btn == 2 || btn == 3 || btn == 4 || btn == 5 || btn == 24)
+            {
+                string prefab = btn == 1 ? hv : (btn == 2 || btn == 5 ? fireRocket : (btn == 3 ? c4 : (btn == 4 ? f1 : rocket)));
+                int projectiles = btn == 24 ? Mathf.Min(60, count * 2) : count;
+                float step = btn == 24 ? Mathf.Max(0.05f, durationStep * 0.5f) : durationStep;
+                SpawnRainProjectile(p, prefab, 0, projectiles, ac.Radius, ac.Speed, ac.Power, step, p.transform.position);
+                return;
+            }
+            if (btn == 6 || btn == 19)
+            {
+                SpawnChaosFormation(p, "assets/bundled/prefabs/radtown/oil_barrel.prefab", ac, btn == 19 ? 2 : -1, 0.25f);
+                return;
+            }
+            if (btn == 7 || btn == 16)
+            {
+                SpawnChaosFormation(p, "assets/prefabs/deployable/landmine/landmine.prefab", ac, btn == 16 ? 3 : -1, 0.2f);
+                return;
+            }
+            if (btn == 8 || btn == 17)
+            {
+                SpawnChaosFormation(p, "assets/prefabs/deployable/bear trap/beartrap.prefab", ac, btn == 17 ? 2 : -1, 0.2f);
+                return;
+            }
+            if (btn == 9 || btn == 10 || btn == 26)
+            {
+                int blasts = Mathf.Clamp(btn == 10 ? count : (btn == 26 ? Mathf.Min(count, 20) : count), 1, 30);
+                for (int i = 0; i < blasts; i++)
+                {
+                    Vector3 pos = p.transform.position + new Vector3(Random.Range(-ac.Radius, ac.Radius), 1f, Random.Range(-ac.Radius, ac.Radius));
+                    Effect.server.Run("assets/prefabs/ammo/rocket/rocket_explosion.prefab", pos);
+                }
+                return;
+            }
+            if (btn == 11 || btn == 18)
+            {
+                SpawnChaosFormation(p, "assets/bundled/prefabs/fx/smoke_signal_full.prefab", ac, btn == 18 ? 4 : -1, 0.4f);
+                return;
+            }
+            if (btn == 12)
+            {
+                SpawnChaosFormation(p, "assets/prefabs/deployable/fireworks/mortarchampagne.prefab", ac, -1, 0.5f);
+                return;
+            }
+            if (btn == 13)
+            {
+                SpawnRainProjectile(p, "assets/prefabs/misc/xmas/snowball/snowball.projectile.prefab", 0, count, ac.Radius, Mathf.Max(10f, ac.Speed), 1, durationStep, p.transform.position);
+                return;
+            }
+            if (btn == 14)
+            {
+                int damaged = 0;
+                foreach (var net in BaseNetworkable.serverEntities)
+                {
+                    var vehicle = net as BaseVehicle;
+                    if (vehicle == null || vehicle.IsDestroyed || Vector3.Distance(vehicle.transform.position, p.transform.position) > ac.Radius) continue;
+                    vehicle.Hurt(99999f);
+                    damaged++;
+                }
+                SendReply(p, "Повреждено машин в радиусе " + ac.Radius.ToString("0") + " м: " + damaged + ".");
+                return;
+            }
+            if (btn == 15 || btn == 25)
+            {
+                SpawnChaosFormation(p, "assets/bundled/prefabs/fireball.prefab", ac, btn == 15 ? 2 : 5, 0.4f);
+                return;
+            }
+            if (btn == 20)
+            {
+                SpawnChaosFormation(p, "assets/bundled/prefabs/radtown/crate_elite.prefab", ac, 2, 0.4f);
+                return;
+            }
+            if (btn == 21)
+            {
+                SpawnChaosFormation(p, "assets/prefabs/misc/supply drop/supply_drop.prefab", ac, -1, 55f);
+                return;
+            }
+            if (btn == 22)
+            {
+                SpawnChaosFormation(p, "assets/prefabs/npc/patrol helicopter/patrolhelicopter.prefab", ac, -1, 45f);
+                return;
+            }
+            if (btn == 23)
+            {
+                SpawnChaosFormation(p, "assets/prefabs/npc/m2bradley/bradleyapc.prefab", ac, -1, 0.5f);
+                return;
+            }
+        }
+
+        private void CollectNearbyCrateLoot(BasePlayer p, ActCfg ac)
+        {
+            if (p == null || GameManager.server == null) return;
+            float radius = Mathf.Clamp(ac.Radius, 5f, 150f);
+            var clonedItems = new List<Item>();
+            int sourceCount = 0;
+            int readCount = 0;
+
+            foreach (var net in BaseNetworkable.serverEntities)
+            {
+                var source = net as LootContainer;
+                if (source == null || source.IsDestroyed) continue;
+                if (Vector3.Distance(source.transform.position, p.transform.position) > radius) continue;
+                if (sourceCount >= 60) break;
+
+                try
+                {
+                    if (source.inventory == null || source.inventory.itemList.Count == 0)
+                        source.SpawnLoot();
+                }
+                catch (System.Exception ex)
+                {
+                    PrintWarning("Не удалось открыть контейнер " + source.ShortPrefabName + ": " + ex.Message);
+                    continue;
+                }
+
+                if (source.inventory == null) continue;
+                sourceCount++;
+                foreach (var item in source.inventory.itemList.ToArray())
+                {
+                    if (clonedItems.Count >= 72) break;
+                    if (item == null || item.info == null || item.amount <= 0) continue;
+                    var copy = ItemManager.CreateByItemID(item.info.itemid, item.amount, item.skin);
+                    if (copy == null) continue;
+                    if (item.hasCondition && copy.hasCondition)
+                        copy.condition = item.condition;
+                    clonedItems.Add(copy);
+                    readCount++;
+                }
+                if (clonedItems.Count >= 72) break;
+            }
+
+            if (sourceCount == 0 || clonedItems.Count == 0)
+            {
+                SendReply(p, "В радиусе " + radius.ToString("0") + " м не найдено ящиков с доступным лутом.");
+                foreach (var item in clonedItems) item.Remove();
+                return;
+            }
+
+            Vector3 position = p.transform.position + p.eyes.HeadForward() * 3f;
+            position.y = TerrainMeta.HeightMap.GetHeight(position) + 0.25f;
+            var output = GameManager.server.CreateEntity("assets/bundled/prefabs/radtown/crate_elite.prefab", position, p.eyes.rotation) as StorageContainer;
+            if (output == null)
+            {
+                foreach (var item in clonedItems) item.Remove();
+                SendReply(p, "Не удалось создать общий элитный ящик.");
+                return;
+            }
+
+            output.Spawn();
+            if (output.inventory == null) output.CreateInventory(true);
+            if (output.inventory == null)
+            {
+                output.Kill();
+                foreach (var item in clonedItems) item.Remove();
+                SendReply(p, "Ящик создан, но инвентарь не инициализировался.");
+                return;
+            }
+
+            output.inventory.Clear();
+            output.inventory.capacity = 72;
+            int moved = 0;
+            foreach (var item in clonedItems)
+            {
+                if (item.MoveToContainer(output.inventory)) moved++;
+                else item.Remove();
+            }
+            output.SendNetworkUpdateImmediate();
+            TrackSpawned(output);
+            SendReply(p, "Общий ящик создан. Найдено контейнеров: " + sourceCount + ", скопировано предметов: " + readCount + ", перенесено в новый ящик: " + moved + ". Оригинальные ящики и их лут не изменены.");
+        }
+
+        private void RunServerAdminAction(BasePlayer p, int btn)
+        {
+            if (p == null) return;
+            if (btn == 0)
+            {
+                ConsoleSystem.Run(ConsoleSystem.Option.Server, "server.save");
+                SendReply(p, "Сохранение мира запущено.");
+            }
+            else if (btn == 1)
+            {
+                string report = "Онлайн: " + BasePlayer.activePlayerList.Count +
+                    " | сущностей: " + BaseNetworkable.serverEntities.Count +
+                    " | CLR: " + (System.GC.GetTotalMemory(false) / 1048576L) + " MB";
+                PrintWarning("[Berries OP] " + report);
+                SendReply(p, report);
+            }
+            else if (btn == 2)
+            {
+                var report = new System.Text.StringBuilder("[Berries OP] Игроки онлайн:\n");
+                foreach (var player in BasePlayer.activePlayerList)
+                    report.AppendLine(player.displayName + " | " + player.userID + " | " + player.transform.position.ToString("F0"));
+                PrintWarning(report.ToString());
+                SendReply(p, "Список игроков выведен в консоль сервера. Онлайн: " + BasePlayer.activePlayerList.Count + ".");
+            }
+            else if (btn >= 3 && btn <= 5)
+            {
+                int changed = 0;
+                foreach (var player in BasePlayer.activePlayerList)
+                {
+                    if (btn == 3 || btn == 4) player.health = player.MaxHealth();
+                    if ((btn == 4 || btn == 5) && player.metabolism != null)
+                    {
+                        if (btn == 4)
+                        {
+                            player.metabolism.calories.value = 500f;
+                            player.metabolism.hydration.value = 500f;
+                        }
+                        player.metabolism.radiation_poison.value = 0f;
+                    }
+                    changed++;
+                }
+                SendReply(p, "Игроков обработано: " + changed + ".");
+            }
+            else if (btn == 6) ConsoleSystem.Run(ConsoleSystem.Option.Server, "env.time 12");
+            else if (btn == 7) ConsoleSystem.Run(ConsoleSystem.Option.Server, "weather.load Clear");
+            else if (btn == 8) ConsoleSystem.Run(ConsoleSystem.Option.Server, "physics.gravity -9.81");
+            else
+            {
+                string[] pluginNames = {
+                    "BerriesWanted", "BerriesSkins", "BerriesCore", "BerriesSkills",
+                    "BerriesKits", "BerriesLoadouts", "BerriesRacingCars"
+                };
+                if (btn >= 9 && btn <= 15)
+                {
+                    string name = pluginNames[btn - 9];
+                    ConsoleSystem.Run(ConsoleSystem.Option.Server, "oxide.reload " + name);
+                    SendReply(p, "Команда перезагрузки отправлена: " + name + ".");
+                }
+                else if (btn == 16)
+                {
+                    ClearOwnedEntities();
+                    SendReply(p, "Удалены отслеживаемые объекты OP, созданные вне апокалипсиса.");
+                }
+            }
+        }
+
         private HashSet<ulong> _noclipEnabled = new HashSet<ulong>();
         private HashSet<ulong> _cAmmo = new HashSet<ulong>(), _cBreak = new HashSet<ulong>(), _cSpeed = new HashSet<ulong>(), _cDmg5 = new HashSet<ulong>(), _cDmg50 = new HashSet<ulong>(), _cFarm = new HashSet<ulong>(), _cGhost = new HashSet<ulong>(), _cStats = new HashSet<ulong>(), _cJump = new HashSet<ulong>();
         private ActCfg GetActCfg(int t, int b)
@@ -302,10 +677,17 @@ namespace Oxide.Plugins
                 else if (t == 2) { int[] c2 = { 12, 24, 36, 12, 24, 12, 12, 24, 36, 1, 5, 15, 30, 10, 20, 15, 15 }; defCnt = b < c2.Length ? c2[b] : 12; }
                 else if (t == 3) { int[] c3 = { 1, 3, 5, 10, 1, 3, 1, 1, 3, 1, 1, 3, 1, 1, 1, 1, 1 }; defCnt = b < c3.Length ? c3[b] : 1; }
                 else if (t == 4) { int[] c4 = { 5, 15, 30, 5, 15, 5, 20, 40, 5, 15, 30, 10, 25, 15, 15, 10, 1 }; defCnt = b < c4.Length ? c4[b] : 5; }
-                else if (t == 5) { defCnt = b == 2 ? 150 : ((b == 1 || b == 4) ? 60 : (b == 5 || b == 14 ? 40 : 30)); }
+                else if (t == 5)
+                {
+                    if (b == 7 || b == 16) defCnt = 16;
+                    else if (b == 8 || b == 17) defCnt = 12;
+                    else if (b == 20 || b == 21) defCnt = 6;
+                    else if (b == 22 || b == 23) defCnt = 2;
+                    else defCnt = b == 2 ? 40 : 20;
+                }
                 else if (t == 9) { defCnt = b == 1 ? 8 : (b == 2 ? 2 : 4); }
                 int defSpd = (t == 0 || t == 1) ? 40 : (t == 5 ? 45 : 1);
-                _customCfg[k] = new ActCfg { Count = defCnt, Speed = defSpd, Radius = t == 5 ? 45f : 15f };
+                _customCfg[k] = new ActCfg { Count = defCnt, Speed = defSpd, Radius = t == 5 ? 35f : (t == 2 && b == 12 ? 40f : 15f) };
             }
             if (_customCfg[k] == null)
                 _customCfg[k] = new ActCfg();
@@ -326,9 +708,14 @@ namespace Oxide.Plugins
         {
             SaveActCfg();
             SaveSavedBuildings();
+            SaveChaosChoices();
             foreach (var p in BasePlayer.activePlayerList)
                 CuiHelper.DestroyUi(p, OpUI);
-            ClearTrackedEntities();
+
+            // oxide.reload не должен удалять созданную технику, постройки и события.
+            // Объекты остаются в мире; после выгрузки очищаем только ссылки трекинга.
+            _spawned.Clear();
+            _apocalypseSpawned.Clear();
         }
         private int GetC(Dictionary<ulong, int> d, ulong id) => d.ContainsKey(id) ? d[id] : 0;
         private void TickCheats()
@@ -402,7 +789,7 @@ namespace Oxide.Plugins
             var p = arg.Player();
             int tab;
             if (p == null || !HasOpAccess(p.userID) || arg.Args == null ||
-                arg.Args.Length != 1 || !int.TryParse(arg.Args[0], out tab) || tab < 0 || tab >= 14)
+                arg.Args.Length != 1 || !int.TryParse(arg.Args[0], out tab) || tab < 0 || tab >= 15)
                 return;
 
             _tab[p.userID] = tab;
@@ -430,11 +817,12 @@ namespace Oxide.Plugins
             {
                 case 0: return new[] { 0, 4, 6, 8, 10, 11, 12, 13, 14, 15, 16, 17 };
                 case 1: return new[] { 0, 4, 9, 10, 13, 14, 15, 16, 17 };
-                case 2: return new[] { 0, 3, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17 };
+                case 2: return new[] { 0, 3, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17 };
                 case 3: return new[] { 0, 4, 6, 7, 9, 10, 12, 13, 14, 15, 16, 17 };
                 case 4: return new[] { 0, 3, 5, 8, 11, 13, 14, 15, 16, 17 };
-                case 5: return new[] { 0, 3, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17 };
+                case 5: return new[] { 0, 27 };
                 case 9: return new[] { 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+                case 14: return new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
                 default: return new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
             }
         }
@@ -483,20 +871,25 @@ namespace Oxide.Plugins
             ui.Add(new CuiPanel { Image = { Color = "0.025 0.027 0.032 0.99" }, RectTransform = { AnchorMin = "0.025 0.035", AnchorMax = "0.975 0.965" }, CursorEnabled = true }, "Overlay", OpUI);
             ui.Add(new CuiPanel { Image = { Color = "0.62 0.035 0.075 1" }, RectTransform = { AnchorMin = "0 0.925", AnchorMax = "1 1" } }, OpUI);
             ui.Add(new CuiLabel { Text = { Text = "BERRIES  /  ADMIN CONTROL", FontSize = 21, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0.025 0.925", AnchorMax = "0.70 1" } }, OpUI);
-            ui.Add(new CuiLabel { Text = { Text = "CONTROL CENTER  •  27.4", FontSize = 11, Align = TextAnchor.MiddleRight, Color = "1 0.78 0.80 1" }, RectTransform = { AnchorMin = "0.70 0.925", AnchorMax = "0.94 1" } }, OpUI);
+            ui.Add(new CuiLabel { Text = { Text = "CONTROL CENTER  •  27.5", FontSize = 11, Align = TextAnchor.MiddleRight, Color = "1 0.78 0.80 1" }, RectTransform = { AnchorMin = "0.70 0.925", AnchorMax = "0.94 1" } }, OpUI);
             ui.Add(new CuiButton { Button = { Close = OpUI, Color = "0.13 0.13 0.16 1" }, RectTransform = { AnchorMin = "0.95 0.938", AnchorMax = "0.985 0.985" }, Text = { Text = "×", FontSize = 21, Align = TextAnchor.MiddleCenter } }, OpUI);
 
-            string[] tabs = { "АВИАЦИЯ", "ЧИНУКИ", "ЯЩИКИ", "ТЕХНИКА", "БОТЫ", "АПОКАЛИПСИС", "ЧИТЫ СЕБЕ", "ОРУЖИЕ", "РЕСУРСЫ", "ТУРЕЛИ / МИНЫ", "ПОГОДА / МИР", "ТЕЛЕПОРТ", "ТЕСТЫ АГЕНТА", "СОХР. ПОСТРОЙКИ" };
-            string[] tabSub = { "AIR", "CHINOOK", "CRATES", "VEHICLES", "NPC", "CHAOS", "PLAYER", "WEAPONS", "ITEMS", "DEFENSE", "WORLD", "TELEPORT", "DIAGNOSTICS", "BUILDINGS" };
+            string[] tabs = { "АВИАЦИЯ", "ЧИНУКИ", "ЯЩИКИ", "ТЕХНИКА", "БОТЫ", "АПОКАЛИПСИС", "ЧИТЫ СЕБЕ", "ОРУЖИЕ", "РЕСУРСЫ", "ТУРЕЛИ / МИНЫ", "ПОГОДА / МИР", "ТЕЛЕПОРТ", "ТЕСТЫ АГЕНТА", "СОХР. ПОСТРОЙКИ", "УПРАВЛЕНИЕ" };
 
-            // Left navigation rail
-            ui.Add(new CuiPanel { Image = { Color = "0.055 0.058 0.066 1" }, RectTransform = { AnchorMin = "0.012 0.025", AnchorMax = "0.222 0.91" } }, OpUI, OpUI + "_Nav");
-            ui.Add(new CuiLabel { Text = { Text = "РАЗДЕЛЫ", FontSize = 14, Align = TextAnchor.MiddleLeft, Color = "0.88 0.88 0.90 1" }, RectTransform = { AnchorMin = "0.08 0.94", AnchorMax = "0.92 0.995" } }, OpUI + "_Nav");
-            for (int i = 0; i < 14; i++)
+            // Компактная навигация: один аккуратный ряд на раздел.
+            ui.Add(new CuiPanel { Image = { Color = "0.045 0.048 0.056 1" }, RectTransform = { AnchorMin = "0.012 0.025", AnchorMax = "0.222 0.91" } }, OpUI, OpUI + "_Nav");
+            ui.Add(new CuiLabel { Text = { Text = "РАЗДЕЛЫ  /  15", FontSize = 12, Align = TextAnchor.MiddleLeft, Color = "0.78 0.80 0.84 1" }, RectTransform = { AnchorMin = "0.09 0.94", AnchorMax = "0.94 0.995" } }, OpUI + "_Nav");
+            for (int i = 0; i < 15; i++)
             {
-                float top = 0.925f - i * 0.0615f;
-                string col = i == curTab ? "0.58 0.035 0.075 1" : "0.085 0.088 0.10 1";
-                ui.Add(new CuiButton { Button = { Command = $"berries.optab {i}", Color = col }, RectTransform = { AnchorMin = $"0.055 {top - 0.066f}", AnchorMax = $"0.945 {top}" }, Text = { Text = $"{i + 1:00}   {tabs[i]}\n      {tabSub[i]}", FontSize = 13, Align = TextAnchor.MiddleLeft, Color = i == curTab ? "1 1 1 1" : "0.78 0.79 0.82 1" } }, OpUI + "_Nav");
+                float top = 0.925f - i * 0.058f;
+                float bottom = top - 0.051f;
+                bool selected = i == curTab;
+                string id = OpUI + "_NavItem_" + i;
+                string col = selected ? "0.22 0.055 0.075 1" : "0.075 0.078 0.088 1";
+                ui.Add(new CuiPanel { Image = { Color = col }, RectTransform = { AnchorMin = $"0.045 {bottom:F3}", AnchorMax = $"0.955 {top:F3}" } }, OpUI + "_Nav", id);
+                if (selected)
+                    ui.Add(new CuiPanel { Image = { Color = "0.85 0.055 0.10 1" }, RectTransform = { AnchorMin = "0 0.08", AnchorMax = "0.018 0.92" } }, id);
+                ui.Add(new CuiButton { Button = { Command = $"berries.optab {i}", Color = "0 0 0 0" }, RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" }, Text = { Text = $"{i + 1:00}   {tabs[i]}", FontSize = 12, Align = TextAnchor.MiddleLeft, Color = selected ? "1 1 1 1" : "0.78 0.80 0.83 1" } }, id);
             }
 
             if (curTab == 13)
@@ -535,10 +928,49 @@ namespace Oxide.Plugins
                 CuiHelper.AddUi(p, ui);
                 return;
             }
+            if (curTab == 5 && edit == "chaoslist")
+            {
+                ui.Add(new CuiPanel { Image = { Color = "0.055 0.058 0.066 1" }, RectTransform = { AnchorMin = "0.235 0.045", AnchorMax = "0.985 0.82" } }, OpUI, OpUI + "_ChaosList");
+                ui.Add(new CuiLabel { Text = { Text = "ВЫБОР СЦЕНАРИЯ / НАСТРОЙКА ОТДЕЛЬНЫХ СОБЫТИЙ", FontSize = 17, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0.245 0.85", AnchorMax = "0.97 0.915" } }, OpUI);
+                ui.Add(new CuiLabel { Text = { Text = "Нажми на название, чтобы выбрать событие. Шестерёнка открывает параметры именно этого сценария.", FontSize = 11, Align = TextAnchor.MiddleLeft, Color = "0.68 0.71 0.76 1" }, RectTransform = { AnchorMin = "0.245 0.815", AnchorMax = "0.97 0.855" } }, OpUI);
+                string[] chaosNames = GetChaosActionNames();
+                int selectedChaos = GetChaosChoice(p.userID);
+                float cellW = 0.236f;
+                for (int i = 0; i < chaosNames.Length; i++)
+                {
+                    int col = i % 3;
+                    int row = i / 3;
+                    float x0 = 0.245f + col * 0.247f;
+                    float yTop = 0.795f - row * 0.082f;
+                    float yBottom = yTop - 0.073f;
+                    bool chosen = selectedChaos == i;
+                    string cardId = OpUI + "_ChaosCard_" + i;
+                    ui.Add(new CuiPanel { Image = { Color = chosen ? "0.20 0.055 0.075 1" : "0.075 0.078 0.088 1" }, RectTransform = { AnchorMin = $"{x0:F3} {yBottom:F3}", AnchorMax = $"{x0 + cellW:F3} {yTop:F3}" } }, OpUI, cardId);
+                    ui.Add(new CuiButton { Button = { Command = $"berries.chaospick {i}", Color = "0.12 0.12 0.14 1" }, RectTransform = { AnchorMin = "0.015 0.08", AnchorMax = "0.79 0.92" }, Text = { Text = chaosNames[i], FontSize = 9, Align = TextAnchor.MiddleLeft, Color = chosen ? "1 1 1 1" : "0.88 0.89 0.91 1" } }, cardId);
+                    ui.Add(new CuiButton { Button = { Command = $"berries.chaosgear {i}", Color = "0.58 0.035 0.075 1" }, RectTransform = { AnchorMin = "0.81 0.08", AnchorMax = "0.985 0.92" }, Text = { Text = "⚙", FontSize = 13, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" } }, cardId);
+                }
+                ui.Add(new CuiButton { Button = { Command = "berries.opgearclose", Color = "0.18 0.18 0.20 1" }, RectTransform = { AnchorMin = "0.76 0.055", AnchorMax = "0.97 0.12" }, Text = { Text = "НАЗАД", FontSize = 12, Align = TextAnchor.MiddleCenter } }, OpUI);
+                CuiHelper.AddUi(p, ui);
+                return;
+            }
+
+            if (curTab == 5 && string.IsNullOrEmpty(edit))
+            {
+                int selectedChaos = GetChaosChoice(p.userID);
+                string[] chaosNames = GetChaosActionNames();
+                ui.Add(new CuiPanel { Image = { Color = "0.055 0.058 0.066 1" }, RectTransform = { AnchorMin = "0.245 0.12", AnchorMax = "0.975 0.82" } }, OpUI, OpUI + "_ChaosHome");
+                ui.Add(new CuiLabel { Text = { Text = "АПОКАЛИПСИС  /  CHAOS CONTROL", FontSize = 20, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0.04 0.82", AnchorMax = "0.96 0.96" } }, OpUI + "_ChaosHome");
+                ui.Add(new CuiLabel { Text = { Text = "Выбранный сценарий: " + chaosNames[selectedChaos], FontSize = 13, Align = TextAnchor.MiddleCenter, Color = "0.78 0.80 0.84 1" }, RectTransform = { AnchorMin = "0.06 0.60", AnchorMax = "0.94 0.72" } }, OpUI + "_ChaosHome");
+                ui.Add(new CuiButton { Button = { Command = "berries.chaosspawn", Color = "0.62 0.035 0.075 1" }, RectTransform = { AnchorMin = "0.08 0.31", AnchorMax = "0.79 0.53" }, Text = { Text = "СПАВН ДОЖДЯ", FontSize = 21, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" } }, OpUI + "_ChaosHome");
+                ui.Add(new CuiButton { Button = { Command = "berries.chaossettings", Color = "0.13 0.14 0.16 1" }, RectTransform = { AnchorMin = "0.82 0.31", AnchorMax = "0.94 0.53" }, Text = { Text = "⚙", FontSize = 25, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" } }, OpUI + "_ChaosHome");
+                ui.Add(new CuiLabel { Text = { Text = "Выбери тип события и настрой количество, радиус, мощность и скорость в меню ⚙.", FontSize = 11, Align = TextAnchor.MiddleCenter, Color = "0.63 0.66 0.71 1" }, RectTransform = { AnchorMin = "0.08 0.13", AnchorMax = "0.94 0.25" } }, OpUI + "_ChaosHome");
+                CuiHelper.AddUi(p, ui);
+                return;
+            }
             string[][] btns = {
                 new[] { "ПАТРУЛЬНЫЙ ВЕРТОЛЁТ", "ПАТРУЛЬНЫЙ ВЕРТОЛЁТ", "ПАТРУЛЬНЫЙ ВЕРТОЛЁТ", "ПАТРУЛЬНЫЙ ВЕРТОЛЁТ", "МИНИКОПТЕР", "МИНИКОПТЕР", "БОЕВОЙ ВЕРТОЛЁТ", "БОЕВОЙ ВЕРТОЛЁТ", "ВОЗДУШНЫЙ ШАР", "ВОЗДУШНЫЙ ШАР", "УРОНИТЬ ВСЕ ВЕРТОЛЁТЫ", "УДАЛИТЬ ВСЕ МИНИКИ", "ВЗОРВАТЬ ВСЕ ВЕРТОЛЁТЫ", "ВЕРТОЛЁТ НАД ГОЛОВОЙ", "ЭСКАДРИЛЬЯ В НЕБЕ", "ПОДЖЕЧЬ ВСЕ ВЕРТОЛЁТЫ", "УДАЛИТЬ ОБЛОМКИ", "ОЧИСТИТЬ ВСЁ" },
                 new[] { "ЧИНУК CH47", "ЧИНУК CH47", "ЧИНУК CH47", "ЧИНУК CH47", "КРЕЙТ ЧИНУКА", "КРЕЙТ ЧИНУКА", "КРЕЙТ ЧИНУКА", "КРЕЙТ ЧИНУКА", "КРЕЙТ ЧИНУКА", "ВЗЛОМАТЬ ВСЕ КРЕЙТЫ", "ЯЩИК С НЕФТЯНКИ", "ЯЩИК С НЕФТЯНКИ", "ЯЩИК С НЕФТЯНКИ", "ДОЖДЬ ИЗ КРЕЙТОВ", "КРУГ ИЗ КРЕЙТОВ", "УРОНИТЬ ВСЕ ЧИНУКИ", "УДАЛИТЬ ВСЕ КРЕЙТЫ", "ОЧИСТИТЬ ВСЁ" },
-                new[] { "КРУГ ЭЛИТНЫХ ЯЩИКОВ", "КРУГ ЭЛИТНЫХ ЯЩИКОВ", "КРУГ ЭЛИТНЫХ ЯЩИКОВ", "КРУГ ВОЕННЫХ ЯЩИКОВ", "КРУГ ВОЕННЫХ ЯЩИКОВ", "КРУГ 12 МЕДИЦИНСКИХ", "КРУГ 12 ПОДВОДНЫХ", "КРУГ 24 БОЧЕК", "КРУГ 36 НЕФТЕБОЧЕК", "АИРДРОП", "АИРДРОП", "АИРДРОП", "АИРДРОП", "ЭЛИТНЫЕ ЯЩИКИ", "ВОЕННЫЕ ЯЩИКИ", "ЯЩИКИ ИНСТРУМЕНТОВ", "ЯЩИКИ ЕДЫ", "ОЧИСТИТЬ ВСЁ" },
+                new[] { "КРУГ ЭЛИТНЫХ ЯЩИКОВ", "КРУГ ЭЛИТНЫХ ЯЩИКОВ", "КРУГ ЭЛИТНЫХ ЯЩИКОВ", "КРУГ ВОЕННЫХ ЯЩИКОВ", "КРУГ ВОЕННЫХ ЯЩИКОВ", "КРУГ 12 МЕДИЦИНСКИХ", "КРУГ 12 ПОДВОДНЫХ", "КРУГ 24 БОЧЕК", "КРУГ 36 НЕФТЕБОЧЕК", "АИРДРОП", "АИРДРОП", "АИРДРОП", "СОБРАТЬ ЛУТ ИЗ БЛИЖНИХ ЯЩИКОВ", "ЭЛИТНЫЕ ЯЩИКИ", "ВОЕННЫЕ ЯЩИКИ", "ЯЩИКИ ИНСТРУМЕНТОВ", "ЯЩИКИ ЕДЫ", "ОЧИСТИТЬ ВСЁ" },
                 new[] { "ТАНК БРЭДЛИ", "ТАНК БРЭДЛИ", "ТАНК БРЭДЛИ", "ТАНК БРЭДЛИ", "ГОНОЧНЫЙ ПИКАП X2.5", "3 ГОНОЧНЫХ ПИКАПА", "БРОНЕВИК СПЕЦНАЗА", "МОТОЦИКЛ С КОЛЯСКОЙ", "МОТОЦИКЛ С КОЛЯСКОЙ", "ВЕЛОСИПЕД", "СНЕГОХОД", "СНЕГОХОД", "МОТОРНАЯ ЛОДКА", "РИБ-КАТЕР", "ПОДВОДНАЯ ЛОДКА", "ЛОШАДЬ", "ВЗОРВАТЬ ВСЕ БРЭДЛИ", "ОЧИСТИТЬ ВСЁ" },
                 new[] { "УЧЁНЫЕ ДОРОГИ", "УЧЁНЫЕ ДОРОГИ", "УЧЁНЫЕ ДОРОГИ", "УЧЁНЫЕ НЕФТЯНКИ", "УЧЁНЫЕ НЕФТЯНКИ", "ПУГАЛА-УБИЙЦЫ", "ПУГАЛА-УБИЙЦЫ", "ПУГАЛА-УБИЙЦЫ", "МЕДВЕДИ", "МЕДВЕДИ", "МЕДВЕДИ", "ВОЛКИ", "ВОЛКИ", "КАБАНЫ", "ОЛЕНИ", "БЕЛЫЕ МЕДВЕДИ", "УБИТЬ ВСЕХ БОТОВ", "ОЧИСТИТЬ ВСЁ" },
                 new[] { "СПАВН ДОЖДЯ РАКЕТ", "СПАВН ДОЖДЯ РАКЕТ", "СПАВН ДОЖДЯ РАКЕТ", "ДОЖДЬ ИЗ C4", "ДОЖДЬ ИЗ C4", "ГРАНАТНЫЙ ДОЖДЬ F1", "БОМБАРДИРОВКА ЗАЖИГАТЕЛЯМИ", "ДОЖДЬ ИЗ БОЧЕК", "МИННОЕ ПОЛЕ", "ПОЛЕ КАПКАНОВ", "ВЗРЫВ ВОКРУГ СЕБЯ", "МЕГА-ВЗРЫВ", "ДЫМОВАЯ ЗАВЕСА", "ФЕЙЕРВЕРК В НЕБЕ", "СНЕЖНЫЙ БУРАН", "ВЗОРВАТЬ ВСЕ МАШИНЫ", "ОГНЕННЫЙ КРУГ", "ОЧИСТИТЬ СОЗДАННОЕ" },
@@ -549,6 +981,17 @@ namespace Oxide.Plugins
                 new[] { "УТРО (08:00)", "ПОЛДЕНЬ (12:00)", "ЗАКАТ (19:30)", "ПОЛНОЧЬ (00:00)", "ЯСНОЕ НЕБО", "ГУСТОЙ ТУМАН", "СИЛЬНЫЙ ЛИВЕНЬ", "ГРОЗА И ШТОРМ", "УБРАТЬ ВЕСЬ ТУМАН", "УБРАТЬ ВЕСЬ ДОЖДЬ", "ОБЫЧНАЯ ГРАВИТАЦИЯ", "ЛУННАЯ ГРАВИТАЦИЯ (0.3)", "НЕВЕСОМОСТЬ (0.1)", "ТЯЖЁЛАЯ ГРАВИТАЦИЯ (2.0)", "СОХРАНИТЬ МИР (SAVE)", "ПЕРЕЗАГРУЗИТЬ ПЛАГИНЫ", "ОТКЛЮЧИТЬ АНТИЧИТ", "ОЧИСТИТЬ ОБЛОМКИ" },
                 new[] { "ТП: БОЛЬШАЯ НЕФТЯНКА", "ТП: МАЛАЯ НЕФТЯНКА", "ТП: КОСМОДРОМ", "ТП: ВОЕННЫЕ ТУННЕЛИ", "ТП: АЭРОПОРТ", "ТП: ЭЛЕКТРОСТАНЦИЯ", "ТП: ОЧИСТНЫЕ", "ТП: ЦЕНТР КАРТЫ (0,0)", "ТП: НА ВЫСОТУ 300М", "ТП: НА 100М ВПЕРЁД", "ВЫЛЕЧИТЬ ВСЕХ ИГРОКОВ", "ВКЛЮЧИТЬ СКИНЫ (LOAD)", "ВЫКЛЮЧИТЬ СКИНЫ (UNLOAD)", "ОТКРЫТЬ МЕНЮ /KIT", "ОТКРЫТЬ МЕНЮ /SKIN", "УСТАНОВИТЬ СТУЛ В ПИКАП", "СНЯТЬ РОЗЫСК ВСЕМ", "ОЧИСТИТЬ ВСЁ" }
             };
+
+            btns[5] = GetChaosActionNames().Concat(new[] { "ОЧИСТИТЬ СОЗДАННОЕ" }).ToArray();
+            btns = btns.Concat(new[] { new[] {
+                "СОХРАНИТЬ МИР", "СВОДКА СЕРВЕРА", "СПИСОК ИГРОКОВ", "ВЫЛЕЧИТЬ ВСЕХ",
+                "ВОССТАНОВИТЬ ГОЛОД И ВОДУ", "УБРАТЬ РАДИАЦИЮ У ВСЕХ", "НОРМАЛЬНОЕ ВРЕМЯ 12:00",
+                "ЯСНАЯ ПОГОДА", "СТАНДАРТНАЯ ГРАВИТАЦИЯ", "ПЕРЕЗАГРУЗИТЬ BERRIES WANTED",
+                "ПЕРЕЗАГРУЗИТЬ BERRIES SKINS", "ПЕРЕЗАГРУЗИТЬ BERRIES CORE", "ПЕРЕЗАГРУЗИТЬ BERRIES SKILLS",
+                "ПЕРЕЗАГРУЗИТЬ BERRIES KITS", "ПЕРЕЗАГРУЗИТЬ BERRIES LOADOUTS",
+                "ПЕРЕЗАГРУЗИТЬ BERRIES RACING CARS", "УДАЛИТЬ ОБЪЕКТЫ OP (БЕЗ АПОКАЛИПСИСА)",
+                "ОЧИСТИТЬ ВСЁ СОЗДАННОЕ OP"
+            } }).ToArray();
 
             bool[] cVals = { _cAmmo.Contains(p.userID), _cBreak.Contains(p.userID), _cSpeed.Contains(p.userID), _cJump.Contains(p.userID), _cDmg5.Contains(p.userID), _cDmg50.Contains(p.userID), _cFarm.Contains(p.userID), _cGhost.Contains(p.userID), _cStats.Contains(p.userID) };
             int[] visibleButtons = GetVisibleButtons(curTab);
@@ -578,7 +1021,7 @@ namespace Oxide.Plugins
                 string cardColor = enabled ? "0.20 0.055 0.075 1" : "0.085 0.088 0.098 1";
                 if (b == 17 && curTab != 6 && curTab != 7 && curTab != 8 && curTab != 10) cardColor = "0.25 0.035 0.055 1";
                 ui.Add(new CuiPanel { Image = { Color = cardColor }, RectTransform = { AnchorMin = $"{x0} {yBottom}", AnchorMax = $"{x0 + cellW} {yTop}" } }, OpUI, $"{OpUI}_Card_{n}");
-                float gearW = (curTab == 6 || curTab == 10 || curTab == 11 || b == 17) ? 0f : 0.105f;
+                float gearW = (curTab == 6 || curTab == 10 || curTab == 11 || curTab == 14 || b == 17) ? 0f : 0.105f;
                 float actionRight = 0.97f - gearW;
                 ui.Add(new CuiButton { Button = { Command = $"berries.opact {curTab} {b}", Color = "0.12 0.12 0.14 1" }, RectTransform = { AnchorMin = "0.018 0.10", AnchorMax = $"{actionRight:F3} 0.90" }, Text = { Text = (curTab == 6 && b < 9 ? label + (enabled ? "  •  ВКЛЮЧЕНО" : "  •  ВЫКЛЮЧЕНО") : label), FontSize = 14, Align = TextAnchor.MiddleLeft, Color = "0.97 0.97 0.98 1" } }, $"{OpUI}_Card_{n}");
                 if (gearW > 0f)
@@ -589,7 +1032,7 @@ namespace Oxide.Plugins
             {
                 string[] pts = edit.Split('_');
                 int et, eb;
-                if (pts.Length == 2 && int.TryParse(pts[0], out et) && int.TryParse(pts[1], out eb) && et >= 0 && et < 12 && eb >= 0 && eb < 18)
+                if (pts.Length == 2 && int.TryParse(pts[0], out et) && int.TryParse(pts[1], out eb) && et >= 0 && et < 12 && eb >= 0 && (et == 5 ? eb < 27 : eb < 18))
                 {
                     var ac = GetActCfg(et, eb);
                     ui.Add(new CuiPanel { Image = { Color = "0.055 0.058 0.066 1" }, RectTransform = { AnchorMin = "0.245 0.055", AnchorMax = "0.98 0.815" } }, OpUI, OpUI + "_Gear");
@@ -633,7 +1076,7 @@ namespace Oxide.Plugins
             if (p == null || !HasOpAccess(p.userID) || arg.Args == null ||
                 arg.Args.Length != 2 || !int.TryParse(arg.Args[0], out tab) ||
                 !int.TryParse(arg.Args[1], out btn) || tab < 0 || tab >= 12 ||
-                btn < 0 || btn >= 18)
+                btn < 0 || (tab == 5 ? btn >= 27 : btn >= 18))
                 return;
 
             _editKey[p.userID] = $"{tab}_{btn}";
@@ -653,7 +1096,7 @@ namespace Oxide.Plugins
 
         private string[] GetSettingOptions(int tab, int row)
         {
-            if (row == 0) return tab == 5 ? new[] { "10", "20", "30", "50", "75", "100", "150", "300" } : new[] { "1", "5", "10", "20", "30", "50", "100", "300" };
+            if (row == 0) return tab == 5 ? new[] { "5", "10", "15", "20", "30", "40", "50", "75" } : new[] { "1", "5", "10", "20", "30", "50", "100", "300" };
             if (row == 1) return new[] { "2с", "5с", "8с", "10с", "15с", "20с", "30с", "45с", "60с" };
             if (row == 2) return new[] { "x1", "x2", "x3", "x4", "x5", "x8", "x10", "x15" };
             if (row == 3) return new[] { "0.05", "0.1", "0.15", "0.2", "0.3", "0.5", "0.75", "1.0", "1.5" };
@@ -661,7 +1104,7 @@ namespace Oxide.Plugins
             if (row == 5) return new[] { "5м", "10м", "15м", "25м", "35м", "45м", "50м", "75м", "100м", "150м", "200м", "250м" };
             if (row == 6)
             {
-                if (tab == 5) return new[] { "РАКЕТЫ", "HV", "ЗАЖИГ.", "C4", "F1", "БОЧКИ" };
+                if (tab == 5) return new[] { "СЛУЧАЙНО", "КВАДРАТ", "КРУГ", "СЕТКА", "ПЕРИМЕТР", "ЛИНИЯ" };
                 if (tab == 1 || tab == 2) return new[] { "ОБЫЧНЫЙ", "БЫСТРЫЙ", "МИГ" };
                 if (tab == 4 || tab == 9) return new[] { "УЧЁНЫЙ", "MP5", "M249" };
                 return new[] { "ПЕРЕД", "ОКЕАН", "СЛУЧАЙНО" };
@@ -680,7 +1123,7 @@ namespace Oxide.Plugins
             if (row == 5) return "РАДИУС  •  " + ac.Radius.ToString("0") + " м";
             if (row == 6)
             {
-                if (tab == 5) return "ТИП СНАРЯДА";
+                if (tab == 5) return "СХЕМА РАЗМЕЩЕНИЯ";
                 if (tab == 1 || tab == 2) return "РЕЖИМ ВЗЛОМА";
                 if (tab == 4 || tab == 9) return "ВООРУЖЕНИЕ";
                 return "ТОЧКА СПАВНА";
@@ -732,10 +1175,10 @@ namespace Oxide.Plugins
             string[] parts = _editKey[p.userID].Split('_');
             int tab, btn, row, option;
             if (parts.Length != 2 || !int.TryParse(parts[0], out tab) || !int.TryParse(parts[1], out btn) ||
-                !int.TryParse(arg.Args[0], out row) || !int.TryParse(arg.Args[1], out option) || tab < 0 || tab >= 12 || btn < 0 || btn >= 18 || System.Array.IndexOf(GetSettingRows(tab), row) < 0) return;
+                !int.TryParse(arg.Args[0], out row) || !int.TryParse(arg.Args[1], out option) || tab < 0 || tab >= 12 || btn < 0 || (tab == 5 ? btn >= 27 : btn >= 18) || System.Array.IndexOf(GetSettingRows(tab), row) < 0) return;
             var ac = GetActCfg(tab, btn);
             ApplySettingOption(tab, row, option, ac);
-            if (tab != 5) SaveActCfg();
+            SaveActCfg();
             DrawOp(p);
         }
 
@@ -830,7 +1273,7 @@ namespace Oxide.Plugins
             var p = arg.Player(); if (p == null || !HasOpAccess(p.userID) || arg.Args == null || arg.Args.Length != 2) return;
             int tab, btn;
             if (!int.TryParse(arg.Args[0], out tab) || !int.TryParse(arg.Args[1], out btn) ||
-                tab < 0 || tab >= 12 || btn < 0 || btn >= 18)
+                tab < 0 || tab >= 15 || btn < 0 || (tab == 5 ? btn >= 28 : btn >= 18))
                 return;
 
             var ac = GetActCfg(tab, btn);
@@ -842,18 +1285,24 @@ namespace Oxide.Plugins
             _lastActionTime[p.userID] = now;
 
             _activeSpawnTab = tab;
-            if (btn == 17 && tab != 6 && tab != 7 && tab != 8 && tab != 10)
+            if ((tab == 5 && btn == 27) || (tab != 5 && btn == 17 && tab != 6 && tab != 7 && tab != 8 && tab != 10))
             {
-                if (tab == 5) ClearAll();
+                if (tab == 5 || tab == 14) ClearAll();
                 else ClearOwnedEntities();
                 return;
             }
             if (tab == 0) { if (btn == 10) { foreach (var h in BaseNetworkable.serverEntities) (h as PatrolHelicopter)?.Hurt(99999f); return; } if (btn == 11) { foreach (var m in BaseNetworkable.serverEntities) if (m is Minicopter && !m.IsDestroyed) m.Kill(); return; } if (btn == 12) { foreach (var h in BaseNetworkable.serverEntities) if (h is PatrolHelicopter && !h.IsDestroyed) h.Kill(); return; } if (btn == 16) { ClearOwnedEntities(); return; } if (btn == 13) { var heli = GameManager.server.CreateEntity("assets/prefabs/npc/patrol helicopter/patrolhelicopter.prefab", p.transform.position + Vector3.up * 45f, Quaternion.identity); if (heli != null) { heli.Spawn(); TrackSpawned(heli); } return; } if (btn == 14) { SpawnCustom(p, "assets/prefabs/npc/patrol helicopter/patrolhelicopter.prefab", ac, Mathf.Max(45f, ac.Speed), 2); return; } if (btn == 15) { foreach (var h in BaseNetworkable.serverEntities) { var heli = h as PatrolHelicopter; if (heli != null && !heli.IsDestroyed) Effect.server.Run("assets/bundled/prefabs/fireball.prefab", heli.transform.position); } return; } string pf = (btn == 4 || btn == 5) ? "assets/content/vehicles/minicopter/minicopter.entity.prefab" : ((btn == 6 || btn == 7) ? "assets/content/vehicles/attackhelicopter/attackhelicopter.entity.prefab" : ((btn == 8 || btn == 9) ? "assets/prefabs/deployable/hot air balloon/hotairballoon.prefab" : "assets/prefabs/npc/patrol helicopter/patrolhelicopter.prefab")); SpawnCustom(p, pf, ac, (btn == 4 || btn == 5) ? 1.5f : ac.Speed, ac.ModeA); }
             else if (tab == 1) { if (btn == 9) { foreach (var c in BaseNetworkable.serverEntities) { var hc = c as HackableLockedCrate; if (hc != null) { hc.hackSeconds = HackableLockedCrate.requiredHackSeconds; hc.SendNetworkUpdateImmediate(); } } return; } if (btn == 15) { foreach (var c in BaseNetworkable.serverEntities) (c as CH47Helicopter)?.Hurt(99999f); return; } if (btn == 16) { foreach (var ent in BaseNetworkable.serverEntities) { var crate = ent as HackableLockedCrate; if (crate != null && !crate.IsDestroyed) crate.Kill(); } return; } string pf = !(btn >= 4) ? "assets/prefabs/npc/ch47/ch47scientists.entity.prefab" : (btn >= 10 && !(btn >= 13) ? "assets/bundled/prefabs/radtown/crate_elite.prefab" : "assets/prefabs/deployable/chinooklockedcrate/codelockedhackablecrate.prefab"); SpawnCustom(p, pf, ac, !(btn >= 4) ? ac.Speed : (btn == 13 ? ac.Speed : 1f), 0); }
-            else if (tab == 2) { string[] pfs = { "crate_elite", "crate_elite", "crate_elite", "crate_normal", "crate_normal", "crate_medical", "crate_underwater_advanced", "loot_barrel_1", "oil_barrel", "supply_drop", "supply_drop", "supply_drop", "supply_drop", "crate_elite", "crate_normal", "crate_tools", "crate_food_1" }; SpawnCustom(p, pfs[btn] == "supply_drop" ? "assets/prefabs/misc/supply drop/supply_drop.prefab" : $"assets/bundled/prefabs/radtown/{pfs[btn]}.prefab", ac, pfs[btn] == "supply_drop" ? ac.Speed : 0.4f, 0); }
+            else if (tab == 2)
+            {
+                if (btn == 12) { CollectNearbyCrateLoot(p, ac); return; }
+                string[] pfs = { "crate_elite", "crate_elite", "crate_elite", "crate_normal", "crate_normal", "crate_medical", "crate_underwater_advanced", "loot_barrel_1", "oil_barrel", "supply_drop", "supply_drop", "supply_drop", "supply_drop", "crate_elite", "crate_normal", "crate_tools", "crate_food_1" };
+                SpawnCustom(p, pfs[btn] == "supply_drop" ? "assets/prefabs/misc/supply drop/supply_drop.prefab" : $"assets/bundled/prefabs/radtown/{pfs[btn]}.prefab", ac, pfs[btn] == "supply_drop" ? ac.Speed : 0.4f, 0);
+            }
             else if (tab == 3) { if (btn == 4 || btn == 5) { for (int i = 0; i != ac.Count; i++) rust.RunClientCommand(p, "chat.say", "/racecar"); return; } if (btn == 16) { foreach (var b in BaseNetworkable.serverEntities) (b as BradleyAPC)?.Hurt(99999f); return; } string[] pfs = { "assets/prefabs/npc/m2bradley/bradleyapc.prefab", "assets/prefabs/npc/m2bradley/bradleyapc.prefab", "assets/prefabs/npc/m2bradley/bradleyapc.prefab", "assets/prefabs/npc/m2bradley/bradleyapc.prefab", "", "", "assets/content/vehicles/modularcar/car_chassis_3module.entity.prefab", "assets/content/vehicles/bikes/motorbike_sidecar.prefab", "assets/content/vehicles/bikes/motorbike_sidecar.prefab", "assets/content/vehicles/bikes/pedalbike.prefab", "assets/content/vehicles/snowmobiles/snowmobile.prefab", "assets/content/vehicles/snowmobiles/snowmobile.prefab", "assets/content/vehicles/boats/rowboat/rowboat.prefab", "assets/content/vehicles/boats/rhib/rhib.prefab", "assets/content/vehicles/submarine/submarineduo.entity.prefab", "assets/rust.ai/nextai/testridablehorse.prefab", "" }; if (!string.IsNullOrEmpty(pfs[btn])) SpawnCustom(p, pfs[btn], ac, 1f, ac.ModeA); }
             else if (tab == 4) { if (btn == 16) { foreach (var n in BaseNetworkable.serverEntities) if (n is BaseNpc && !n.IsDestroyed) n.Kill(); return; } string[] pfs = { "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_roam.prefab", "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_roam.prefab", "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_roam.prefab", "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_oilrig.prefab", "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_oilrig.prefab", "assets/prefabs/npc/scarecrow/scarecrow.prefab", "assets/prefabs/npc/scarecrow/scarecrow.prefab", "assets/prefabs/npc/scarecrow/scarecrow.prefab", "assets/rust.ai/agents/bear/bear.prefab", "assets/rust.ai/agents/bear/bear.prefab", "assets/rust.ai/agents/bear/bear.prefab", "assets/rust.ai/agents/wolf/wolf.prefab", "assets/rust.ai/agents/wolf/wolf.prefab", "assets/rust.ai/agents/boar/boar.prefab", "assets/rust.ai/agents/stag/stag.prefab", "assets/rust.ai/agents/bear/polarbear.prefab", "" }; if (!string.IsNullOrEmpty(pfs[btn])) SpawnCustom(p, pfs[btn], ac, 0.3f, ac.ModeB); }
-            else if (tab == 5) { string[] rp = { "assets/prefabs/ammo/rocket/rocket_basic.prefab", "assets/prefabs/ammo/rocket/rocket_hv.prefab", "assets/prefabs/ammo/rocket/rocket_fire.prefab", "assets/prefabs/tools/c4/explosive.timed.deployed.prefab", "assets/prefabs/weapons/f1 grenade/grenade.f1.deployed.prefab", "assets/bundled/prefabs/radtown/oil_barrel.prefab" }; if (!(btn >= 8)) { string rpf = rp[btn <= 2 ? (ac.ModeA % 6) : (btn <= 4 ? 3 : (btn == 5 ? 4 : (btn == 6 ? 2 : 5)))]; float st = Mathf.Max(0.05f, Mathf.Min(ac.Interval, ac.Duration / (float)Mathf.Max(1, ac.Count))); SpawnRainProjectile(p, rpf, 0, Mathf.Clamp(ac.Count, 1, 300), ac.Radius, ac.Speed, ac.Power, st, p.transform.position); } else if (btn == 8) SpawnCustom(p, "assets/prefabs/deployable/landmine/landmine.prefab", ac, 0.2f, 0); else if (btn == 9) SpawnCustom(p, "assets/prefabs/deployable/bear trap/beartrap.prefab", ac, 0.2f, 0); else if (btn == 10 || btn == 11) { int blastCount = Mathf.Clamp(ac.Count, 1, 25); for (int i = 0; i < blastCount; i++) { Vector3 blastPos = p.transform.position + new Vector3(Random.Range(-ac.Radius, ac.Radius), 1f, Random.Range(-ac.Radius, ac.Radius)); Effect.server.Run("assets/prefabs/ammo/rocket/rocket_explosion.prefab", blastPos); } } else if (btn == 12) SpawnCustom(p, "assets/bundled/prefabs/fx/smoke_signal_full.prefab", ac, 0.5f, 0); else if (btn == 13) SpawnCustom(p, "assets/prefabs/deployable/fireworks/mortarchampagne.prefab", ac, 0.5f, 0); else if (btn == 14) SpawnCustom(p, "assets/prefabs/misc/xmas/snowball/snowball.projectile.prefab", ac, 15f, 0); else if (btn == 15) { foreach (var v in BaseNetworkable.serverEntities) (v as BaseVehicle)?.Hurt(99999f); } else if (btn == 16) SpawnCustom(p, "assets/bundled/prefabs/fireball.prefab", ac, 0.5f, 0); }
+            else if (tab == 5) RunChaosAction(p, btn, ac);
+            else if (tab == 14) RunServerAdminAction(p, btn);
             else if (tab == 6) { HashSet<ulong>[] sets = { _cAmmo, _cBreak, _cSpeed, _cJump, _cDmg5, _cDmg50, _cFarm, _cGhost, _cStats }; if (!(btn >= 9)) { if (sets[btn].Contains(p.userID)) sets[btn].Remove(p.userID); else sets[btn].Add(p.userID); DrawOp(p); } else if (btn == 9) { p.health = 100f; p.metabolism.calories.value = 500f; p.metabolism.hydration.value = 500f; } else if (btn == 10) p.metabolism.radiation_poison.value = 0f; else if (btn == 11) rust.RunClientCommand(p, "god 1"); else if (btn == 12) rust.RunClientCommand(p, "god 0"); else if (btn == 13) { if (_noclipEnabled.Add(p.userID)) rust.RunClientCommand(p, "noclip"); } else if (btn == 14) { if (_noclipEnabled.Remove(p.userID)) rust.RunClientCommand(p, "noclip"); } else if (btn == 15) rust.RunClientCommand(p, "chat.say", "/clearwanted"); else if (btn == 16) rust.RunClientCommand(p, "chat.say", "/wanted 6"); else if (btn == 17) rust.RunClientCommand(p, "chat.say", "/nowanted"); }
             else if (tab == 7) { for (int m = 0; m != ac.Power; m++) { if (btn == 0) { var am = ItemManager.CreateByName("ammo.rifle.explosive", 1000); if (am != null) { am.name = "ФИОЛЕТОВЫЕ РАКЕТНЫЕ ПАТРОНЫ 5.56"; am.skin = 3037282680; p.GiveItem(am); } } else if (btn == 1) { GiveItemSafe(p, "lmg.m249", 1); GiveItemSafe(p, "ammo.rifle", 1000); } else if (btn == 2) { GiveItemSafe(p, "rifle.l96", 1); GiveItemSafe(p, "weapon.mod.8x.scope", 1); GiveItemSafe(p, "ammo.rifle.hv", 200); } else if (btn == 3) { GiveItemSafe(p, "rifle.ak", 1); GiveItemSafe(p, "weapon.mod.holosight", 1); GiveItemSafe(p, "ammo.rifle", 1000); } else if (btn == 4) { GiveItemSafe(p, "rifle.lr300", 1); GiveItemSafe(p, "weapon.mod.holosight", 1); GiveItemSafe(p, "ammo.rifle", 1000); } else if (btn == 5) { GiveItemSafe(p, "hmlmg", 1); GiveItemSafe(p, "ammo.rifle", 1000); } else if (btn == 6) { GiveItemSafe(p, "shotgun.spas12", 1); GiveItemSafe(p, "ammo.shotgun.slug", 500); } else if (btn == 7) GiveItemSafe(p, "explosive.timed", 100); else if (btn == 8) { GiveItemSafe(p, "rocket.launcher", 1); GiveItemSafe(p, "ammo.rocket.basic", 100); } else if (btn == 9) GiveItemSafe(p, "ammo.rocket.hv", 100); else if (btn == 10) GiveItemSafe(p, "ammo.rocket.fire", 100); else if (btn == 11) { GiveItemSafe(p, "multiplegrenadelauncher", 1); GiveItemSafe(p, "ammo.grenadelauncher.he", 100); } else if (btn == 12) { GiveItemSafe(p, "flamethrower", 1); GiveItemSafe(p, "lowgradefuel", 5000); } else if (btn == 13) GiveItemSafe(p, "explosive.satchel", 100); else if (btn == 14) GiveItemSafe(p, "grenade.f1", 100); else if (btn == 15) { GiveItemSafe(p, "knife.combat", 1); GiveItemSafe(p, "bow.compound", 1); GiveItemSafe(p, "arrow.hv", 200); } else if (btn == 16) { GiveItemSafe(p, "weapon.mod.holosight", 2); GiveItemSafe(p, "weapon.mod.lasersight", 2); GiveItemSafe(p, "weapon.mod.silencer", 2); GiveItemSafe(p, "weapon.mod.8x.scope", 2); } else if (btn == 17) { p.inventory.Strip(); break; } } }
             else if (tab == 8) { for (int m = 0; m != ac.Power; m++) { if (btn == 0) { GiveItemSafe(p, "heavy.plate.helmet", 1); GiveItemSafe(p, "heavy.plate.jacket", 1); GiveItemSafe(p, "heavy.plate.pants", 1); } else if (btn == 1) { GiveItemSafe(p, "metal.facemask", 1); GiveItemSafe(p, "metal.plate.torso", 1); GiveItemSafe(p, "roadsign.kilt", 1); GiveItemSafe(p, "hoodie", 1); GiveItemSafe(p, "pants", 1); GiveItemSafe(p, "shoes.boots", 1); } else if (btn == 2) { GiveItemSafe(p, "coffeecan.helmet", 1); GiveItemSafe(p, "roadsign.jacket", 1); GiveItemSafe(p, "roadsign.kilt", 1); GiveItemSafe(p, "hoodie", 1); GiveItemSafe(p, "pants", 1); } else if (btn == 3) { GiveItemSafe(p, "hazmatsuit", 1); GiveItemSafe(p, "largemedkit", 30); } else if (btn == 4) GiveItemSafe(p, "wood", 100000); else if (btn == 5) GiveItemSafe(p, "stones", 100000); else if (btn == 6) GiveItemSafe(p, "metal.fragments", 100000); else if (btn == 7) GiveItemSafe(p, "metal.refined", 25000); else if (btn == 8) GiveItemSafe(p, "scrap", 50000); else if (btn == 9) GiveItemSafe(p, "lowgradefuel", 10000); else if (btn == 10) GiveItemSafe(p, "gunpowder", 5000); else if (btn == 11) GiveItemSafe(p, "explosives", 5000); else if (btn == 12) { GiveItemSafe(p, "techparts", 200); GiveItemSafe(p, "gears", 200); GiveItemSafe(p, "metalspring", 200); GiveItemSafe(p, "metalpipe", 200); } else if (btn == 13) { GiveItemSafe(p, "keycard_green", 5); GiveItemSafe(p, "keycard_blue", 5); GiveItemSafe(p, "keycard_red", 5); } else if (btn == 14) GiveItemSafe(p, "largemedkit", 50); else if (btn == 15) GiveItemSafe(p, "syringe.medical", 100); else if (btn == 16) { rust.RunClientCommand(p, "chat.say", "/race"); break; } else if (btn == 17) GiveItemSafe(p, "supply.signal", 1); } }
