@@ -5,7 +5,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta19")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta20")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -966,8 +966,8 @@ namespace Oxide.Plugins
                 brain.sleeping = false;
             }
 
-            // Do not run UnityEngine.AI.NavMeshAgent alongside Rust Gen2 navigation.
-            bool unityAgentFound = SetUnityNavMeshAgentEnabled(bot, false);
+            // Rust Gen2 navigation requires its paired internal Unity NavMeshAgent to be enabled as well.
+            bool unityAgentFound = SetUnityNavMeshAgentEnabled(bot, true);
             if (nav != null)
             {
                 nav.enabled = true;
@@ -996,7 +996,7 @@ namespace Oxide.Plugins
 
             Puts($"[BerriesWanted v39.1][NPC_AI_WAKE] stage={stage} id={(bot.net == null ? "?" : bot.net.ID.ToString())} target={(target == null || target.net == null ? "none" : target.net.ID.ToString())} nav={(nav == null ? "null" : nav.enabled.ToString())} roamLimit={(nav == null ? "null" : nav.MaxRoamDistanceFromHome.ToString("0"))} unityAgentFound={unityAgentFound} {GetUnityNavMeshAgentState(bot)}.");
 
-            // Re-issue the target after the Rust navigation stack has completed its enable cycle.
+            // Re-issue the target after both navigation components have completed their enable cycle.
             if (retry < 2)
                 timer.Once(0.35f, () =>
                 {
@@ -1132,7 +1132,7 @@ namespace Oxide.Plugins
                         {
                             _wantedNpcLastWakeTimes[npcKey] = now;
                             _wantedNpcWakeAttempts[npcKey] = wakeAttempts + 1;
-                            Puts($"[BerriesWanted v39.1][NPC_IDLE_RECOVERY] id={npcKey} npc={npc.ShortPrefabName} idle={idleSeconds:0.0}s targetDistance={targetDistance:0.0}m attempt={wakeAttempts + 1}/4; reactivating the Rust navigation agent.");
+                            Puts($"[BerriesWanted v39.1][NPC_IDLE_RECOVERY] id={npcKey} npc={npc.ShortPrefabName} idle={idleSeconds:0.0}s targetDistance={targetDistance:0.0}m attempt={wakeAttempts + 1}/4; reactivating both required navigation components.");
                             ActivateWantedNpcNavigation(npc, target, "IDLE_RECOVERY", 0);
                         }
                     }
