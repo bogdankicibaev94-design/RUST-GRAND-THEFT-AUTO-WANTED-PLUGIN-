@@ -2106,6 +2106,312 @@ namespace Oxide.Plugins
             PrintWarning("[BerriesWanted][CH47_SEAT_FAILED] role=" + (pilot ? "PILOT" : "GUNNER"));
         }
 
+        private void LaunchAttackHeliRocket(WantedAttackHeli heli, int salvoIndex)
+        {
+            if (heli == null || heli.Vehicle == null || heli.Vehicle.IsDestroyed ||
+                heli.Target == null || !heli.Target.IsConnected) return;
+
+            HumanNPC gunner = heli.Crew.Count > 1 ? heli.Crew[1] : null;
+            if (gunner == null || gunner.IsDestroyed || gunner.IsDead()) return;
+
+            bool incendiary = UnityEngine.Random.Range(0, 100) < 10;
+            string prefab = incendiary ? RocketFirePrefab : RocketHvPrefab;
+            Vector3 source = heli.Vehicle.transform.position +
+                heli.Vehicle.transform.up * 1.6f +
+                heli.Vehicle.transform.right * (salvoIndex == 0 ? -1.4f : 1.4f);
+
+            Vector3 predicted = heli.Target.transform.position + Vector3.up * 1.0f +
+                Vector3.ClampMagnitude(heli.TargetVelocity, 35f) * 2.0f;
+            Vector3 direction = (predicted - source).normalized;
+            if (direction.sqrMagnitude < 0.01f) direction = heli.Vehicle.transform.forward;
+
+            BaseEntity rocket = GameManager.server.CreateEntity(prefab, source, Quaternion.LookRotation(direction), true);
+            if (rocket == null)
+            {
+                Puts("[BerriesWanted][ATTACK_HELI_ROCKET_CREATE_FAILED] prefab=" + prefab);
+                return;
+            }
+
+            rocket.OwnerID = gunner.userID;
+            float speed = incendiary ? 75f : 115f;
+            rocket.SendMessage("InitializeVelocity", direction * speed, SendMessageOptions.DontRequireReceiver);
+            rocket.Spawn();
+            rocket.SendMessage("RPCFire", SendMessageOptions.DontRequireReceiver);
+            Puts("[BerriesWanted][ATTACK_HELI_ROCKET] type=" + (incendiary ? "INCENDIARY" : "HV") +
+                " chance=10/90 salvo=" + (salvoIndex + 1) + " speed=" + speed.ToString("0"));
+        }
+
+        private void TickAttackHelicopter(WantedAttackHeli heli, float now)
+        {
+            if (heli == null || heli.Entity == null || heli.Entity.IsDestroyed ||
+                heli.Vehicle == null || heli.Vehicle.IsDestroyed ||
+                heli.Target == null || !heli.Target.IsConnected) return;
+
+            Vector3 targetPosition = heli.Target.transform.position;
+            float sampleDelta = Mathf.Max(0.1f, now - heli.LastTargetSampleAt);
+            if (heli.LastTargetSampleAt > 0f)
+                heli.TargetVelocity = Vector3.ClampMagnitude((targetPosition - heli.LastTargetPosition) / sampleDelta, 42f);
+            heli.LastTargetPosition = targetPosition;
+            heli.LastTargetSampleAt = now;
+
+            Vector3 horizontalVelocity = new Vector3(heli.TargetVelocity.x, 0f, heli.TargetVelocity.z);
+            Vector3 travelDirection = horizontalVelocity.sqrMagnitude > 4f
+                ? horizontalVelocity.normalized
+                : new Vector3(heli.Target.transform.forward.x, 0f, heli.Target.transform.forward.z).normalized;
+            if (travelDirection.sqrMagnitude < 0.01f) travelDirection = Vector3.forward;
+
+            Vector3 followPoint = targetPosition - travelDirection * 62f;
+            float terrain = TerrainMeta.HeightMap.GetHeight(followPoint);
+            followPoint.y = Mathf.Max(targetPosition.y + 55f, terrain + 58f);
+
+            Rigidbody body = heli.Vehicle.GetComponent<Rigidbody>();
+            if (body != null && !body.isKinematic)
+            {
+                Vector3 toPoint = followPoint - heli.Vehicle.transform.position;
+                float distance = toPoint.magnitude;
+                Vector3 desiredDirection = distance > 0.1f ? toPoint / distance : heli.Vehicle.transform.forward;
+
+                RaycastHit hit;
+                int obstacleMask = LayerMask.GetMask("World", "Construction", "Terrain", "Deployed");
+                if (Physics.SphereCast(heli.Vehicle.transform.position, 4.5f, desiredDirection, out hit,
+                    32f, obstacleMask, QueryTriggerInteraction.Ignore))
+                {
+                    Vector3 steer = Vector3.ProjectOnPlane(desiredDirection, hit.normal) + Vector3.up * 0.85f;
+                    if (steer.sqrMagnitude > 0.01f) desiredDirection = steer.normalized;
+                }
+
+                float speed = Mathf.Clamp(18f + distance * 0.12f, 18f, 34f);
+                Vector3 desiredVelocity = desiredDirection * speed;
+                body.velocity = Vector3.Lerp(body.velocity, desiredVelocity, 0.075f);
+                Quaternion desiredRotation = Quaternion.LookRotation(desiredDirection, Vector3.up);
+                body.MoveRotation(Quaternion.Slerp(body.rotation, desiredRotation, 0.055f));
+            }
+
+            if (now >= heli.NextRocketAt)
+            {
+                heli.NextRocketAt = now + 20f;
+                LaunchAttackHeliRocket(heli, 0);
+                timer.Once(0.65f, () => LaunchAttackHeliRocket(heli, 1));
+            }
+        }
+
+        private void ReleaseChinookDeckCrew(WantedChinook record)
+        {
+            if (record == null || record.Controller == null || record.Controller.IsDestroyed) return;
+            BasePlayer target = record.Target;
+            Vector3 center = target != null && target.IsConnected ? target.transform.position : record.Controller.transform.position;
+            int released = 0;
+            for (int i = 0; i < record.DeckCrew.Count; i++)
+            {
+                HumanNPC bot = record.DeckCrew[i];
+                if (bot == null || bot.IsDestroyed || bot.IsDead()) continue;
+                bot.SetParent(null);
+                float angle = (360f / Mathf.Max(1, record.DeckCrew.Count)) * i;
+                Vector3 offset = Quaternion.Euler(0f, angle, 0f) * Vector3.forward * 5.5f;
+                Vector3 ground = GetGroundPos(center + offset) + Vector3.up * 0.25f;
+                bot.transform.position = ground;
+                Rigidbody body = bot.GetComponent<Rigidbody>();
+                if (body != null)
+                {
+                    body.isKinematic = false;
+                    body.useGravity = true;
+                    body.velocity = Vector3.zero;
+                }
+                SetUnityNavMeshAgentEnabled(bot, true);
+                BaseNavigator nav = bot.Brain != null ? bot.Brain.Navigator : bot.GetComponent<BaseNavigator>();
+                if (nav != null)
+                {
+                    nav.CanUseNavMesh = true;
+                    nav.enabled = true;
+                    if (nav.Agent != null) nav.Agent.enabled = true;
+                }
+                if (bot.Brain != null) bot.Brain.enabled = true;
+                if (target != null && target.IsConnected)
+                    ActivateWantedNpcNavigation(bot, target, "CH47_DECK_DISEMBARK", 0);
+                bot.SendNetworkUpdateImmediate();
+                released++;
+            }
+            record.DeckCrew.Clear();
+            Puts("[BerriesWanted][CH47_DECK_DISEMBARK] released=" + released + "/6");
+        }
+
+        private void FinishChinookAtOilRig(WantedState state, WantedChinook record)
+        {
+            if (state == null || record == null || record.Controller == null || record.Controller.IsDestroyed) return;
+            BaseEntity heli = record.Controller;
+            Vector3 position = heli.transform.position + Vector3.up * 2f;
+            Effect.server.Run("assets/prefabs/ammo/rocket/rocket_explosion.prefab", position);
+            foreach (HumanNPC bot in record.Crew.ToArray())
+            {
+                if (bot != null && !bot.IsDestroyed) bot.Kill();
+                if (bot != null) state.Squad.Remove(bot);
+            }
+            state.Squad.Remove(heli);
+            state.Chinooks.Remove(record);
+            heli.Kill();
+            Puts("[BerriesWanted][CH47_OILRIG_EXPLOSION] pilot departure completed; aircraft exploded at oil rig.");
+        }
+
+        private void TickChinook(WantedState state, WantedChinook record, float now)
+        {
+            if (record == null || record.Controller == null || record.Controller.IsDestroyed) return;
+            BaseEntity heli = record.Controller;
+            BasePlayer target = record.Target;
+            if (record.State < 2 && (target == null || !target.IsConnected))
+            {
+                // No live target: command a one-way return to the nearest oil rig.
+                Vector3 rig;
+                string rigName;
+                if (TryGetNearestOilRig(heli.transform.position, out rig, out rigName))
+                {
+                    record.OilRigPosition = rig;
+                    record.State = 2;
+                    record.StateTimer = 0f;
+                    SetChinookHoverHeight(record.AiController, 42f);
+                    InvokeChinookVectorMethod(record.AiController,
+                        new[] { "SetDestination", "SetLandingTarget", "SetTargetPosition" }, rig + Vector3.up * 55f);
+                    Puts("[BerriesWanted][CH47_RETURN_NO_TARGET] destination=" + rigName);
+                }
+                else return;
+            }
+
+            if (target != null && target.IsConnected && now - record.LastTargetSampleAt >= 0.75f)
+            {
+                float dt = Mathf.Max(0.1f, now - record.LastTargetSampleAt);
+                record.TargetVelocity = Vector3.ClampMagnitude((target.transform.position - record.LastTargetPosition) / dt, 40f);
+                record.LastTargetPosition = target.transform.position;
+                record.LastTargetSampleAt = now;
+            }
+
+            if (record.State == 0 && target != null && target.IsConnected)
+            {
+                Vector3 follow = target.transform.position + Vector3.up * 52f;
+                SetChinookHoverHeight(record.AiController, 46f);
+                bool commanded = InvokeChinookVectorMethod(record.AiController,
+                    new[] { "SetDestination", "SetLandingTarget", "SetTargetPosition" }, follow);
+                float targetSpeed = record.TargetVelocity.magnitude;
+                if (targetSpeed < 1.25f) record.StoppedTimer += 0.25f;
+                else record.StoppedTimer = 0f;
+
+                if (record.StoppedTimer >= 5f)
+                {
+                    record.State = 1;
+                    record.StateTimer = 0f;
+                    Vector3 landing = GetGroundPos(target.transform.position);
+                    SetChinookHoverHeight(record.AiController, 0f);
+                    bool landingCommanded = InvokeChinookVectorMethod(record.AiController,
+                        new[] { "SetLandingTarget", "SetDestination", "SetTargetPosition" }, landing);
+                    Puts("[BerriesWanted][CH47_LANDING_ORDER] target=" + landing +
+                        " aiCommand=" + landingCommanded + " followCommand=" + commanded);
+                }
+            }
+            else if (record.State == 1 && target != null && target.IsConnected)
+            {
+                Vector3 ground = GetGroundPos(target.transform.position);
+                float height = heli.transform.position.y - ground.y;
+                float distance = GetHorizontalDistance(heli.transform.position, ground);
+                InvokeChinookVectorMethod(record.AiController,
+                    new[] { "SetLandingTarget", "SetDestination", "SetTargetPosition" }, ground);
+                if (distance <= 28f && height <= 13f)
+                {
+                    ReleaseChinookDeckCrew(record);
+                    Vector3 rig;
+                    string rigName;
+                    if (TryGetNearestOilRig(heli.transform.position, out rig, out rigName))
+                    {
+                        record.OilRigPosition = rig;
+                        record.State = 2;
+                        record.StateTimer = 0f;
+                        SetChinookHoverHeight(record.AiController, 48f);
+                        bool departure = InvokeChinookVectorMethod(record.AiController,
+                            new[] { "SetDestination", "SetLandingTarget", "SetTargetPosition" }, rig + Vector3.up * 55f);
+                        Puts("[BerriesWanted][CH47_PILOT_DEPARTURE_100] destination=" + rigName +
+                            " aiCommand=" + departure);
+                    }
+                    else
+                    {
+                        Puts("[BerriesWanted][CH47_NO_OILRIG] no offshore rig monument found; leaving CH47 landed.");
+                        record.State = 3;
+                    }
+                }
+            }
+            else if (record.State == 2)
+            {
+                Vector3 destination = record.OilRigPosition;
+                if (destination == Vector3.zero) return;
+                if (now >= record.StateTimer)
+                {
+                    bool commanded = InvokeChinookVectorMethod(record.AiController,
+                        new[] { "SetDestination", "SetLandingTarget", "SetTargetPosition" }, destination + Vector3.up * 55f);
+                    record.StateTimer = now + 3f;
+                    if (!commanded)
+                        Puts("[BerriesWanted][CH47_AI_DESTINATION_METHOD_MISSING] Tried SetDestination/SetLandingTarget/SetTargetPosition.");
+                }
+                if (GetHorizontalDistance(heli.transform.position, destination) <= 42f &&
+                    Mathf.Abs(heli.transform.position.y - destination.y) <= 75f)
+                    FinishChinookAtOilRig(state, record);
+            }
+
+            // Keep the six deck NPCs attached to fixed positions so they cannot slide or fall through the cargo bay.
+            if (record.State == 0 || record.State == 1)
+            {
+                Vector3[] offsets =
+                {
+                    new Vector3(-1.1f, -0.8f, -2.0f), new Vector3(1.1f, -0.8f, -2.0f),
+                    new Vector3(-1.1f, -0.8f, -0.5f), new Vector3(1.1f, -0.8f, -0.5f),
+                    new Vector3(-1.1f, -0.8f, 1.0f), new Vector3(1.1f, -0.8f, 1.0f)
+                };
+                for (int i = 0; i < record.DeckCrew.Count && i < offsets.Length; i++)
+                {
+                    HumanNPC bot = record.DeckCrew[i];
+                    if (bot == null || bot.IsDestroyed || bot.IsDead()) continue;
+                    if (!bot.HasParent()) bot.SetParent(heli);
+                    bot.transform.localPosition = offsets[i];
+                    if (target != null && target.IsConnected) SetWantedTargetMemory(bot, target);
+                }
+            }
+        }
+
+        private void TickWantedAircraft()
+        {
+            float now = Time.realtimeSinceStartup;
+            foreach (KeyValuePair<ulong, WantedState> entry in _st)
+            {
+                WantedState state = entry.Value;
+                if (state == null) continue;
+                for (int i = state.AttackHelis.Count - 1; i >= 0; i--)
+                {
+                    WantedAttackHeli heli = state.AttackHelis[i];
+                    if (heli == null || heli.Entity == null || heli.Entity.IsDestroyed)
+                    {
+                        state.AttackHelis.RemoveAt(i);
+                        continue;
+                    }
+                    if (state.Stars < 5)
+                    {
+                        if (heli.Entity != null && !heli.Entity.IsDestroyed) heli.Entity.Kill();
+                        foreach (HumanNPC bot in heli.Crew)
+                            if (bot != null && !bot.IsDestroyed) bot.Kill();
+                        state.Squad.Remove(heli.Entity);
+                        state.AttackHelis.RemoveAt(i);
+                        continue;
+                    }
+                    TickAttackHelicopter(heli, now);
+                }
+
+                for (int i = state.Chinooks.Count - 1; i >= 0; i--)
+                {
+                    WantedChinook chinook = state.Chinooks[i];
+                    if (chinook == null || chinook.Controller == null || chinook.Controller.IsDestroyed)
+                    {
+                        state.Chinooks.RemoveAt(i);
+                        continue;
+                    }
+                    TickChinook(state, chinook, now);
+                }
+            }
+        }
+
         private void SpawnWantedBradley(WantedState s, BasePlayer target, Vector3 referencePosition)
         {
             if (s == null || GetTotalWantedEntityCount() >= MaxWantedEntities) return;
