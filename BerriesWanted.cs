@@ -2145,6 +2145,39 @@ namespace Oxide.Plugins
                     record.Target = target;
                 }
 
+                timer.Once(2.0f, () =>
+                {
+                    if (heli == null || heli.IsDestroyed || !state.Chinooks.Contains(record)) return;
+                    int livingDeck = 0;
+                    foreach (HumanNPC deckBot in record.DeckCrew)
+                        if (deckBot != null && !deckBot.IsDestroyed && !deckBot.IsDead()) livingDeck++;
+
+                    bool pilotReady = record.Pilot != null && !record.Pilot.IsDestroyed &&
+                        !record.Pilot.IsDead() && record.Pilot.GetMounted() == mounts[0];
+                    bool gunnerReady = record.Gunner != null && !record.Gunner.IsDestroyed &&
+                        !record.Gunner.IsDead() && record.Gunner.GetMounted() == mounts[1];
+
+                    if (livingDeck == 6 && pilotReady && gunnerReady)
+                    {
+                        Puts("[BerriesWanted][CH47_CREW_VERIFIED] crew=8/8 pilot=mounted gunner=mounted deck=6/6");
+                        return;
+                    }
+
+                    PrintError("[BerriesWanted][CH47_CREW_INCOMPLETE] pilot=" + pilotReady +
+                        " gunner=" + gunnerReady + " deck=" + livingDeck + "/6; cancelling incomplete aircraft.");
+                    foreach (HumanNPC bot in record.Crew.ToArray())
+                    {
+                        if (bot != null)
+                        {
+                            state.Squad.Remove(bot);
+                            if (!bot.IsDestroyed) bot.Kill();
+                        }
+                    }
+                    state.Squad.Remove(heli);
+                    state.Chinooks.Remove(record);
+                    if (!heli.IsDestroyed) heli.Kill();
+                });
+
                 Puts("[BerriesWanted][CH47_SPAWNED] id=" + (heli.net == null ? "?" : heli.net.ID.ToString()) +
                     " deckCrew=" + record.DeckCrew.Count + "/6 seats=2");
             });
