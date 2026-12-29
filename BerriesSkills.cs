@@ -5,12 +5,13 @@ using Newtonsoft.Json.Linq;
 using System.Text;
 using Newtonsoft.Json.Linq;
 using Oxide.Core;
+using Oxide.Core.Libraries;
 using Oxide.Game.Rust.Cui;
 using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesSkills", "HyperX", "7.1.0-beta1")]
+    [Info("BerriesSkills", "HyperX", "7.1.0-beta2")]
     public class BerriesSkills : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
