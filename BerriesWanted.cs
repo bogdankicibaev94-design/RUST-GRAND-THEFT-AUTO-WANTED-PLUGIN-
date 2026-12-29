@@ -1805,25 +1805,22 @@ namespace Oxide.Plugins
                 }
                 else if (lvl == 5)
                 {
-                    // Five stars adds a dedicated heavy-scientist response on foot.
+                    // Five stars adds heavy ground responders and an attack-helicopter squad.
                     for (int heavy = 0; heavy < 3; heavy++)
                     {
                         if (GetTotalWantedEntityCount() >= MaxWantedEntities ||
                             s.Squad.Count >= MaxWantedEntitiesPerPlayer) break;
                         SpawnSci(s, p, farPos, 300f, 5, false, HeavyScientistPrefab);
                     }
+                    SpawnWantedAttackHeli(s, p);
                 }
                 else if (lvl == 6)
                 {
                     SpawnWantedBradley(s, p, farPos);
                     SpawnCar(s, p, farPos, 6);
 
-                    if (!HasActiveSquadEntity<PatrolHelicopter>(s))
-                    {
-                        Vector3 sky = p.transform.position + new Vector3(0f, 36f, 0f);
-                        var h = GameManager.server.CreateEntity("assets/prefabs/npc/patrol helicopter/patrolhelicopter.prefab", sky, Quaternion.identity) as PatrolHelicopter;
-                        if (h != null) { h.Spawn(); h.InitializeHealth(1800f, 1800f); h.SendNetworkUpdateImmediate(); s.Squad.Add(h); }
-                    }
+                    SpawnWantedAttackHeli(s, p);
+                    SpawnWantedChinook(s, p);
 
                     if (s.Snipers.Count == 0)
                         SpawnWantedSniper(s, p);
@@ -2750,7 +2747,16 @@ namespace Oxide.Plugins
             timer.Once(1.1f, () => ActivateWantedNpcNavigation(npc, target, "FOOT_SPAWN_RETRY"));
             Puts($"[BerriesWanted v39.1][FOOT_SPAWN_ROAD_OK] prefab={prefab} pos={spawnPosition} distance={GetHorizontalDistance(spawnPosition, target.transform.position):0.0}m.");
         }
-        private void OnEntityTakeDamage(BaseCombatEntity e, HitInfo info) { if (e is BasePlayer && (e as BasePlayer).userID.IsSteamId() && info?.Initiator is PatrolHelicopter && GetSt((e as BasePlayer).userID).Stars >= 5) info.damageTypes.ScaleAll(0.45f); }
+        private void OnEntityTakeDamage(BaseCombatEntity e, HitInfo info)
+        {
+            BasePlayer victim = e as BasePlayer;
+            if (victim == null || !victim.userID.IsSteamId() || info == null) return;
+            bool fromPatrol = info.Initiator is PatrolHelicopter;
+            bool fromAttackHeli = info.Initiator != null &&
+                (info.Initiator.ShortPrefabName ?? string.Empty).ToLowerInvariant().Contains("attackhelicopter");
+            if ((fromPatrol || fromAttackHeli) && GetSt(victim.userID).Stars >= 5)
+                info.damageTypes.ScaleAll(0.45f);
+        }
     }
 }
 
