@@ -1073,19 +1073,17 @@ namespace Oxide.Plugins
         private Vector3 GetWantedNpcChasePoint(HumanNPC bot, BasePlayer target)
         {
             Vector3 targetPosition = target.transform.position;
+            // Each scientist gets a stable approach lane instead of sharing one exact destination.
+            float angle = (bot.userID % 360UL) * Mathf.Deg2Rad;
+            float radius = 5f + (float)(bot.userID % 9UL);
+            targetPosition += new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
             Vector3 sameLevelPosition = new Vector3(targetPosition.x, bot.transform.position.y, targetPosition.z);
             UnityEngine.AI.NavMeshHit hit;
 
-            // First try to find a walkable point on the NPC's current vertical layer.
-            // This prevents a target on a roof/cliff from producing an unreachable destination
-            // merely because the player's Y coordinate is far above or below the scientist.
-            if (UnityEngine.AI.NavMesh.SamplePosition(sameLevelPosition, out hit, 45f, UnityEngine.AI.NavMesh.AllAreas))
+            if (UnityEngine.AI.NavMesh.SamplePosition(sameLevelPosition, out hit, 14f, UnityEngine.AI.NavMesh.AllAreas))
                 return hit.position;
-
-            // If the player is on another walkable floor or level, use the nearest valid navmesh point there.
-            if (UnityEngine.AI.NavMesh.SamplePosition(targetPosition, out hit, 100f, UnityEngine.AI.NavMesh.AllAreas))
+            if (UnityEngine.AI.NavMesh.SamplePosition(targetPosition, out hit, 28f, UnityEngine.AI.NavMesh.AllAreas))
                 return hit.position;
-
             return sameLevelPosition;
         }
 
