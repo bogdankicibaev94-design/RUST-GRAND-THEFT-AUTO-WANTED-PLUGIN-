@@ -2621,11 +2621,60 @@ namespace Oxide.Plugins
                 }
             }
         }
+        private bool TryFindPowerLineSniperPosition(BasePlayer target, out Vector3 position, out Quaternion rotation)
+        {
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            if (target == null || !target.IsConnected) return false;
+
+            int mask = LayerMask.GetMask("Terrain", "World", "Construction", "Deployed", "Tree");
+            Collider[] nearby = Physics.OverlapSphere(target.transform.position, 270f, mask, QueryTriggerInteraction.Ignore);
+            bool found = false;
+            float bestScore = float.MinValue;
+            Vector3 bestPoint = Vector3.zero;
+
+            foreach (Collider collider in nearby)
+            {
+                if (collider == null || !collider.enabled) continue;
+                string objectName = (collider.name + " " + collider.transform.root.name).ToLowerInvariant();
+                bool powerLine = objectName.Contains("power") || objectName.Contains("powerline") ||
+                    objectName.Contains("power_line") || objectName.Contains("electric") ||
+                    objectName.Contains("pylon") || objectName.Contains("pole") ||
+                    objectName.Contains("tower");
+                if (!powerLine) continue;
+
+                Bounds bounds = collider.bounds;
+                Vector3 candidate = new Vector3(bounds.center.x, bounds.max.y + 0.25f, bounds.center.z);
+                float distance = GetHorizontalDistance(candidate, target.transform.position);
+                if (distance < 175f || distance > 225f) continue;
+
+                float terrainY = TerrainMeta.HeightMap.GetHeight(candidate);
+                float heightAboveTerrain = candidate.y - terrainY;
+                if (heightAboveTerrain < 4f) continue;
+
+                float score = heightAboveTerrain * 10f - Mathf.Abs(distance - 200f);
+                if (score <= bestScore) continue;
+                bestScore = score;
+                bestPoint = candidate;
+                found = true;
+            }
+
+            if (!found) return false;
+            position = bestPoint;
+            Vector3 look = target.transform.position - position;
+            look.y = 0f;
+            rotation = look.sqrMagnitude > 0.01f ? Quaternion.LookRotation(look.normalized) : Quaternion.identity;
+            return true;
+        }
+
         private bool TryGetWantedSniperPosition(BasePlayer target, out Vector3 position, out Quaternion rotation)
         {
             position = Vector3.zero;
             rotation = Quaternion.identity;
             if (target == null || !target.IsConnected) return false;
+
+            if (TryFindPowerLineSniperPosition(target, out position, out rotation))
+                return true;
 
             int mask = LayerMask.GetMask("Terrain", "World", "Construction", "Deployed", "Tree");
             float bestScore = float.MinValue;
@@ -2697,7 +2746,7 @@ namespace Oxide.Plugins
             Quaternion spawnRotation;
             if (!TryGetWantedSniperPosition(target, out spawnPosition, out spawnRotation))
             {
-                Puts("[BerriesWanted][SNIPER_SPAWN_SKIPPED] No safe elevated tree/rock position in the 185-215m ring.");
+                Puts("[BerriesWanted][SNIPER_SPAWN_SKIPPED] No safe power-line pylon or elevated fallback position in the 175-225m ring.");
                 return;
             }
 
@@ -3440,7 +3489,7 @@ namespace Oxide.Plugins
             if (veh == null) return;
             s.Squad.Add(veh);
             var cv = new ChaseVeh { Veh = veh, Target = target, Tier = tier, State = 0, LastPosition = veh.transform.position, SpawnedAt = Time.realtimeSinceStartup, LastMovementAt = Time.realtimeSinceStartup };
-            string pref = tier == 6 ? _heavySci : (s.Stars >= 4 || tier == 4 ? _rigSci : _roadSci);
+            string pref = s.Stars >= 4 || tier == 4 ? _rigSci : _roadSci;
 
             timer.Once(1.5f, () =>
             {
