@@ -1879,11 +1879,11 @@ namespace Oxide.Plugins
             // Fill the native fuel tank and start the engine so the rotors/audio and lift are active.
             StorageContainer fuelContainer = attackVehicle.GetFuelSystem() == null
                 ? null : attackVehicle.GetFuelSystem().GetFuelContainer();
-            if (fuelContainer != null && fuelContainer.inventory != null && fuelContainer.allowedItem != null)
+            if (fuelContainer != null && fuelContainer.inventory != null)
             {
-                int fuelAmount = Mathf.Min(250, fuelContainer.allowedItem.stackable);
-                if (fuelAmount > 0)
-                    fuelContainer.inventory.AddItem(fuelContainer.allowedItem, fuelAmount);
+                Item fuelItem = ItemManager.CreateByName("lowgradefuel", 250);
+                if (fuelItem != null && !fuelItem.MoveToContainer(fuelContainer.inventory))
+                    fuelItem.Remove();
                 fuelContainer.inventory.MarkDirty();
             }
             if (attackVehicle.engineController != null)
