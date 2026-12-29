@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta2")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta3")]
     public class BerriesWanted : RustPlugin
     {
         private const string WantedUI = "Berries_Wanted_UI";
@@ -637,7 +637,6 @@ namespace Oxide.Plugins
                 if (agent != null)
                 {
                     agent.enabled = true;
-                    agent.autoRepath = true;
                     nav.Init(bot, agent);
                 }
             }
