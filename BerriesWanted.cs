@@ -5,7 +5,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta26")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta27")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1624,7 +1624,7 @@ namespace Oxide.Plugins
                     Effect.server.Run("assets/prefabs/ammo/rocket/rocket_explosion.prefab", e.transform.position + Vector3.up);
             }
             if (info == null) return; var p = info.InitiatorPlayer; if (p == null || !p.userID.IsSteamId()) return; var s = GetSt(p.userID);
-            if (e is PatrolHelicopter || e is COWHelicopter || e is AttackHelicopter)
+            if (e is PatrolHelicopter || e is ScrapTransportHelicopter || e is AttackHelicopter)
             {
                 s.Kills += 5;
                 ApplyKillWanted(p, s);
