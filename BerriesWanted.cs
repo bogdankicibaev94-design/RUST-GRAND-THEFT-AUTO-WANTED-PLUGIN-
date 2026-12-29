@@ -1919,10 +1919,44 @@ namespace Oxide.Plugins
                     WantedCrewSeat seatInfo = seats[i];
                     Vector3 seatPosition = seatInfo.Mount.transform.position + Vector3.up * 0.15f;
                     HumanNPC bot = CreateAirScientist(state, target, seatPosition, 250f, false);
-                    if (bot == null) continue;
+                    if (bot == null)
+                    {
+                        PrintError("[BerriesWanted][ATTACK_HELI_CREW_CREATE_FAILED] role=" + (seatInfo.IsDriver ? "PILOT" : "GUNNER"));
+                        continue;
+                    }
                     seatInfo.Mount.AttemptMount(bot);
                     timer.Once(0.2f, () => FinishAttackCrewMount(record, state, seatInfo.Mount, bot, seatInfo.IsDriver, 0));
                 }
+
+                timer.Once(1.7f, () =>
+                {
+                    if (vehicle == null || vehicle.IsDestroyed || !state.AttackHelis.Contains(record)) return;
+                    int mountedCrew = 0;
+                    foreach (HumanNPC crewBot in record.Crew)
+                        if (crewBot != null && !crewBot.IsDestroyed && !crewBot.IsDead() && crewBot.GetMounted() != null)
+                            mountedCrew++;
+
+                    if (mountedCrew == 2)
+                    {
+                        Puts("[BerriesWanted][ATTACK_HELI_CREW_VERIFIED] crew=2/2 pilot=mounted gunner=mounted");
+                        return;
+                    }
+
+                    PrintError("[BerriesWanted][ATTACK_HELI_CREW_INCOMPLETE] mounted=" + mountedCrew +
+                        "/2; cancelling aircraft instead of leaving an incomplete crew.");
+                    foreach (HumanNPC crewBot in record.Crew.ToArray())
+                    {
+                        if (crewBot != null)
+                        {
+                            state.Squad.Remove(crewBot);
+                            if (!crewBot.IsDestroyed) crewBot.Kill();
+                        }
+                    }
+                    state.Squad.Remove(vehicle);
+                    state.AttackHelis.Remove(record);
+                    if (!vehicle.IsDestroyed) vehicle.Kill();
+                });
+
                 Puts("[BerriesWanted][ATTACK_HELI_SPAWNED] id=" + (vehicle.net == null ? "?" : vehicle.net.ID.ToString()) +
                     " spawn=" + vehicle.transform.position + " heightAboveTarget=" +
                     (vehicle.transform.position.y - target.transform.position.y).ToString("0"));
@@ -2381,7 +2415,6 @@ namespace Oxide.Plugins
                     record.OilRigPosition = rig;
                     record.State = 2;
                     record.StateTimer = 0f;
-                    SetChinookHoverHeight(record.AiController, 42f);
                     SetChinookHoverHeight(record.AiController, 8f);
                     InvokeChinookVectorMethod(record.AiController,
                         new[] { "SetLandingTarget", "SetDestination", "SetTargetPosition" }, rig + Vector3.up * 10f);
@@ -2437,7 +2470,6 @@ namespace Oxide.Plugins
                         record.OilRigPosition = rig;
                         record.State = 2;
                         record.StateTimer = 0f;
-                        SetChinookHoverHeight(record.AiController, 48f);
                         SetChinookHoverHeight(record.AiController, 8f);
                         bool departure = InvokeChinookVectorMethod(record.AiController,
                             new[] { "SetLandingTarget", "SetDestination", "SetTargetPosition" }, rig + Vector3.up * 10f);
