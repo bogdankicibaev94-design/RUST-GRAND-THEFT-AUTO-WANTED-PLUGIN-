@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesSkills", "HyperX", "7.1.0-beta2")]
+    [Info("BerriesSkills", "HyperX", "7.1.0-beta3")]
     public class BerriesSkills : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1100,6 +1100,13 @@ private static int GetSkillMaxRank(string id)
                         PrintWarning("[BerriesSkills] Workshop preview response could not be parsed: " + ex.Message);
                     }
                 }, this, RequestMethod.POST);
+        }
+
+        private static float GetHorizontalDistance(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
         }
 
         private void TickPassiveSkills()
