@@ -2189,6 +2189,25 @@ namespace Oxide.Plugins
                     record.Crew.Add(bot);
                 }
 
+                if (record.DeckCrew.Count != 6 || record.Pilot == null || record.Gunner == null)
+                {
+                    PrintError("[BerriesWanted][COW_CREW_SPAWN_INCOMPLETE] pilot=" +
+                        (record.Pilot != null) + " gunner=" + (record.Gunner != null) +
+                        " deck=" + record.DeckCrew.Count + "/6; cancelling incomplete Cow.");
+                    foreach (HumanNPC bot in record.Crew.ToArray())
+                    {
+                        if (bot != null)
+                        {
+                            state.Squad.Remove(bot);
+                            if (!bot.IsDestroyed) bot.Kill();
+                        }
+                    }
+                    state.CargoHelis.Remove(record);
+                    state.Squad.Remove(cargo);
+                    if (!cargo.IsDestroyed) cargo.Kill();
+                    return;
+                }
+
                 record.NextDeckShotAt = Time.realtimeSinceStartup + 2f;
                 Puts("[BerriesWanted][COW_SPAWNED] id=" +
                     (cargo.net == null ? "?" : cargo.net.ID.ToString()) +
@@ -2350,8 +2369,12 @@ namespace Oxide.Plugins
             float verticalSpeed = Mathf.Clamp(altitudeError * 0.42f, -7.5f, 7.5f);
             if (Mathf.Abs(altitudeError) < 0.45f) verticalSpeed = 0f;
 
-            Vector3 desiredVelocity = new Vector3(horizontalVelocity.x, verticalSpeed, horizontalVelocity.z);
-            body.velocity = Vector3.Lerp(body.velocity, desiredVelocity, 0.16f);
+            // Hold vertical velocity directly so native lift/drag cannot gradually pull the heli down.
+            // Horizontal velocity stays smoothed to avoid robotic side-to-side corrections.
+            body.velocity = new Vector3(
+                Mathf.Lerp(body.velocity.x, horizontalVelocity.x, 0.16f),
+                verticalSpeed,
+                Mathf.Lerp(body.velocity.z, horizontalVelocity.z, 0.16f));
 
             Vector3 currentForward = new Vector3(helicopter.transform.forward.x, 0f, helicopter.transform.forward.z).normalized;
             float turnAngle = currentForward.sqrMagnitude < 0.001f ? 0f : Vector3.SignedAngle(currentForward, direction, Vector3.up);
