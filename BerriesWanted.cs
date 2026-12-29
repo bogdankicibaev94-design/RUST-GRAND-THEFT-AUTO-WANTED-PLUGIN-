@@ -5,7 +5,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta18")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta19")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -47,6 +47,7 @@ namespace Oxide.Plugins
         private readonly Dictionary<string, int> _wantedNpcWakeAttempts = new Dictionary<string, int>();
         private readonly HashSet<string> _scriptedVehicleCleanupIds = new HashSet<string>();
         private readonly HashSet<ulong> _wantedNpcUserIds = new HashSet<ulong>();
+        private readonly HashSet<ulong> _wantedSniperUserIds = new HashSet<ulong>();
         private readonly HashSet<string> _allowedWantedLootWeapons = new HashSet<string> { "pistol.eoka", "pistol.revolver", "shotgun.waterpipe", "bow.hunting", "crossbow", "knife.bone", "machete", "salvaged.sword" };
         private readonly HashSet<string> _allowedWantedLootAmmo = new HashSet<string> { "ammo.pistol", "ammo.shotgun", "arrow.wooden" };
         private bool _roadGraphReady;
@@ -80,7 +81,7 @@ namespace Oxide.Plugins
             CuiHelper.DestroyUi(p, WantedUI + ".Status");
             CuiHelper.DestroyUi(p, WantedUI);
         }
-        private void Unload() { foreach (var p in BasePlayer.activePlayerList) DestroyWantedUI(p); foreach (var kv in _st) ClearAll(kv.Value); _wantedNpcUserIds.Clear(); }
+        private void Unload() { foreach (var p in BasePlayer.activePlayerList) DestroyWantedUI(p); foreach (var kv in _st) ClearAll(kv.Value); _wantedNpcUserIds.Clear(); _wantedSniperUserIds.Clear(); }
         private void KillWantedVehicle(BaseVehicle vehicle)
         {
             if (vehicle == null || vehicle.IsDestroyed) return;
@@ -104,6 +105,14 @@ namespace Oxide.Plugins
         }
         private void ClearAll(WantedState s)
         {
+            foreach (var sniper in s.Snipers)
+            {
+                if (sniper != null && sniper.Npc != null && sniper.Npc.userID != 0UL)
+                {
+                    _wantedSniperUserIds.Remove(sniper.Npc.userID);
+                    _wantedNpcUserIds.Remove(sniper.Npc.userID);
+                }
+            }
             foreach (var e in s.Squad)
             {
                 if (e == null || e.IsDestroyed) continue;
@@ -987,7 +996,7 @@ namespace Oxide.Plugins
 
             Puts($"[BerriesWanted v39.1][NPC_AI_WAKE] stage={stage} id={(bot.net == null ? "?" : bot.net.ID.ToString())} target={(target == null || target.net == null ? "none" : target.net.ID.ToString())} nav={(nav == null ? "null" : nav.enabled.ToString())} roamLimit={(nav == null ? "null" : nav.MaxRoamDistanceFromHome.ToString("0"))} unityAgentFound={unityAgentFound} {GetUnityNavMeshAgentState(bot)}.");
 
-            // Re-issue the target once the two navigation components have both completed their enable cycle.
+            // Re-issue the target after the Rust navigation stack has completed its enable cycle.
             if (retry < 2)
                 timer.Once(0.35f, () =>
                 {
@@ -1059,6 +1068,7 @@ namespace Oxide.Plugins
                 {
                     var npc = ent as HumanNPC;
                     if (npc == null || npc.IsDestroyed || npc.IsDead()) continue;
+                    if (_wantedSniperUserIds.Contains(npc.userID)) continue;
                     string npcKey = npc.net == null ? npc.GetInstanceID().ToString() : npc.net.ID.ToString();
                     Vector3 npcPosition = npc.transform.position;
                     if (!_wantedNpcSpawnTimes.ContainsKey(npcKey))
@@ -1122,7 +1132,7 @@ namespace Oxide.Plugins
                         {
                             _wantedNpcLastWakeTimes[npcKey] = now;
                             _wantedNpcWakeAttempts[npcKey] = wakeAttempts + 1;
-                            Puts($"[BerriesWanted v39.1][NPC_IDLE_RECOVERY] id={npcKey} npc={npc.ShortPrefabName} idle={idleSeconds:0.0}s targetDistance={targetDistance:0.0}m attempt={wakeAttempts + 1}/4; reactivating physics and both navigation agents.");
+                            Puts($"[BerriesWanted v39.1][NPC_IDLE_RECOVERY] id={npcKey} npc={npc.ShortPrefabName} idle={idleSeconds:0.0}s targetDistance={targetDistance:0.0}m attempt={wakeAttempts + 1}/4; reactivating the Rust navigation agent.");
                             ActivateWantedNpcNavigation(npc, target, "IDLE_RECOVERY", 0);
                         }
                     }
@@ -1161,10 +1171,11 @@ namespace Oxide.Plugins
             var body = bot.GetComponent<Rigidbody>();
             if (body != null)
             {
-                body.isKinematic = false;
-                body.useGravity = true;
-                body.velocity = inheritedVelocity;
-                body.WakeUp();
+                // Keep the NPC stable and let Rust Gen2 navigation own the transform after release.
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.isKinematic = true;
+                body.useGravity = false;
             }
             bot.SendNetworkUpdateImmediate();
         }
@@ -1626,7 +1637,11 @@ namespace Oxide.Plugins
 
             state.Squad.Add(npc);
             state.Snipers.Add(record);
-            if (npc.userID != 0UL) _wantedNpcUserIds.Add(npc.userID);
+            if (npc.userID != 0UL)
+            {
+                _wantedNpcUserIds.Add(npc.userID);
+                _wantedSniperUserIds.Add(npc.userID);
+            }
 
             // Snipers are intentionally excluded from RegisterWantedNpc/TrackWantedNpcPositions:
             // they are fixed-position manual marksmen, not roaming/navmesh responders.
@@ -1807,6 +1822,8 @@ namespace Oxide.Plugins
                     WantedSniper sniper = state.Snipers[i];
                     if (sniper == null || sniper.Npc == null || sniper.Npc.IsDestroyed || sniper.Npc.IsDead())
                     {
+                        if (sniper != null && sniper.Npc != null && sniper.Npc.userID != 0UL)
+                            _wantedSniperUserIds.Remove(sniper.Npc.userID);
                         state.Snipers.RemoveAt(i);
                         continue;
                     }
@@ -1814,10 +1831,18 @@ namespace Oxide.Plugins
                         sniper.WeaponItem == null || sniper.WeaponItem.parent == null)
                     {
                         state.Snipers.RemoveAt(i);
-                        if (sniper.Npc != null && !sniper.Npc.IsDestroyed)
+                        if (sniper.Npc != null)
                         {
-                            state.Squad.Remove(sniper.Npc);
-                            sniper.Npc.Kill();
+                            if (sniper.Npc.userID != 0UL)
+                            {
+                                _wantedSniperUserIds.Remove(sniper.Npc.userID);
+                                _wantedNpcUserIds.Remove(sniper.Npc.userID);
+                            }
+                            if (!sniper.Npc.IsDestroyed)
+                            {
+                                state.Squad.Remove(sniper.Npc);
+                                sniper.Npc.Kill();
+                            }
                         }
                         continue;
                     }
