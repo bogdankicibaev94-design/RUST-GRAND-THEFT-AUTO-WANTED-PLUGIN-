@@ -1742,6 +1742,370 @@ namespace Oxide.Plugins
             return false;
         }
 
+        private bool HasWantedAttackHeli(WantedState state)
+        {
+            if (state == null) return false;
+            state.AttackHelis.RemoveAll(x => x == null || x.Entity == null || x.Entity.IsDestroyed);
+            return state.AttackHelis.Count > 0;
+        }
+
+        private bool HasWantedChinook(WantedState state)
+        {
+            if (state == null) return false;
+            state.Chinooks.RemoveAll(x => x == null || x.Controller == null || x.Controller.IsDestroyed);
+            return state.Chinooks.Count > 0;
+        }
+
+        private Vector3 GetAirSpawnPosition(BasePlayer target, float altitude, float horizontalOffset)
+        {
+            Vector3 center = target == null ? Vector3.zero : target.transform.position;
+            Vector3 direction = UnityEngine.Random.insideUnitSphere;
+            direction.y = 0f;
+            if (direction.sqrMagnitude < 0.01f) direction = Vector3.forward;
+            direction.Normalize();
+            Vector3 position = center + direction * horizontalOffset;
+            float halfMap = TerrainMeta.Size.x * 0.5f - 80f;
+            position.x = Mathf.Clamp(position.x, -halfMap, halfMap);
+            position.z = Mathf.Clamp(position.z, -halfMap, halfMap);
+            float terrain = TerrainMeta.HeightMap.GetHeight(position);
+            position.y = Mathf.Max(center.y + altitude, terrain + altitude);
+            return position;
+        }
+
+        private HumanNPC CreateAirScientist(WantedState state, BasePlayer target, Vector3 position, float health, bool heavy)
+        {
+            string prefab = heavy ? HeavyScientistPrefab : _rigSci;
+            HumanNPC bot = GameManager.server.CreateEntity(prefab, position, Quaternion.identity) as HumanNPC;
+            if (bot == null) return null;
+            bot.enableSaving = false;
+            bot.Spawn();
+            bot.CancelInvoke("CheckStuck");
+            RegisterWantedNpc(bot);
+            bot.InitializeHealth(health, health);
+            DressSci(bot, heavy ? 6 : 4, false);
+            ScheduleWantedWeaponMods(bot, heavy ? 6 : 4);
+            SetWantedTargetMemory(bot, target);
+            state.Squad.Add(bot);
+            return bot;
+        }
+
+        private void DisableAirNpcNavigation(HumanNPC bot, bool disableBrain)
+        {
+            if (bot == null || bot.IsDestroyed) return;
+            BaseNavigator nav = bot.Brain != null ? bot.Brain.Navigator : bot.GetComponent<BaseNavigator>();
+            if (nav != null)
+            {
+                nav.CanUseNavMesh = false;
+                if (nav.Agent != null) nav.Agent.enabled = false;
+                nav.enabled = false;
+            }
+            SetUnityNavMeshAgentEnabled(bot, false);
+            if (disableBrain && bot.Brain != null) bot.Brain.enabled = false;
+            Rigidbody body = bot.GetComponent<Rigidbody>();
+            if (body != null)
+            {
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.isKinematic = true;
+                body.useGravity = false;
+            }
+            bot.SendNetworkUpdateImmediate();
+        }
+
+        private void FinishAttackCrewMount(WantedAttackHeli heli, WantedState state, BaseMountable seat,
+            HumanNPC bot, bool pilot, int retry)
+        {
+            if (heli == null || state == null) return;
+            if (bot == null || bot.IsDestroyed || heli.Vehicle == null || heli.Vehicle.IsDestroyed ||
+                seat == null || seat.IsDestroyed)
+            {
+                if (bot != null)
+                {
+                    state.Squad.Remove(bot);
+                    if (!bot.IsDestroyed) bot.Kill();
+                }
+                return;
+            }
+
+            if (bot.GetMounted() == seat)
+            {
+                DisableAirNpcNavigation(bot, pilot);
+                if (!heli.Crew.Contains(bot)) heli.Crew.Add(bot);
+                if (pilot) Puts("[BerriesWanted][ATTACK_HELI_PILOT_MOUNTED] scientist=" + bot.userID);
+                else Puts("[BerriesWanted][ATTACK_HELI_GUNNER_MOUNTED] scientist=" + bot.userID);
+                return;
+            }
+
+            if (bot.GetMounted() == null && seat.GetMounted() == null && retry < 5)
+            {
+                seat.AttemptMount(bot);
+                timer.Once(0.25f, () => FinishAttackCrewMount(heli, state, seat, bot, pilot, retry + 1));
+                return;
+            }
+
+            state.Squad.Remove(bot);
+            if (!bot.IsDestroyed) bot.Kill();
+            PrintWarning("[BerriesWanted][ATTACK_HELI_CREW_MOUNT_FAILED] role=" + (pilot ? "PILOT" : "GUNNER"));
+        }
+
+        private void SpawnWantedAttackHeli(WantedState state, BasePlayer target)
+        {
+            if (state == null || target == null || !target.IsConnected ||
+                state.Stars < 5 || HasWantedAttackHeli(state) ||
+                GetTotalWantedEntityCount() + 3 >= MaxWantedEntities ||
+                state.Squad.Count + 3 >= MaxWantedEntitiesPerPlayer) return;
+
+            Vector3 spawn = GetAirSpawnPosition(target, 68f, UnityEngine.Random.Range(115f, 165f));
+            Quaternion rotation = Quaternion.LookRotation(
+                new Vector3(target.transform.position.x - spawn.x, 0f, target.transform.position.z - spawn.z).normalized);
+            BaseEntity created = GameManager.server.CreateEntity(AttackHeliPrefab, spawn, rotation, false);
+            BaseVehicle vehicle = created as BaseVehicle;
+            if (vehicle == null)
+            {
+                if (created != null && !created.IsDestroyed) created.Kill();
+                PrintError("[BerriesWanted][ATTACK_HELI_CREATE_FAILED] Attack Helicopter prefab is not a BaseVehicle on this server build.");
+                return;
+            }
+
+            vehicle.enableSaving = false;
+            vehicle.Spawn();
+            vehicle.InitializeHealth(1800f, 1800f);
+            vehicle.SendNetworkUpdateImmediate();
+            state.Squad.Add(vehicle);
+
+            WantedAttackHeli record = new WantedAttackHeli
+            {
+                Entity = vehicle,
+                Vehicle = vehicle,
+                Target = target,
+                NextRocketAt = Time.realtimeSinceStartup + 20f,
+                LastTargetPosition = target.transform.position,
+                LastTargetSampleAt = Time.realtimeSinceStartup
+            };
+            state.AttackHelis.Add(record);
+
+            timer.Once(1.25f, () =>
+            {
+                if (vehicle == null || vehicle.IsDestroyed || target == null || !target.IsConnected) return;
+                List<WantedCrewSeat> seats = GetWantedCrewSeats(vehicle, 2);
+                if (seats.Count < 2)
+                {
+                    PrintError("[BerriesWanted][ATTACK_HELI_SEATS_FAILED] Need one driver and one passenger seat; heli removed.");
+                    state.AttackHelis.Remove(record);
+                    state.Squad.Remove(vehicle);
+                    vehicle.Kill();
+                    return;
+                }
+
+                for (int i = 0; i < 2; i++)
+                {
+                    WantedCrewSeat seatInfo = seats[i];
+                    Vector3 seatPosition = seatInfo.Mount.transform.position + Vector3.up * 0.15f;
+                    HumanNPC bot = CreateAirScientist(state, target, seatPosition, 250f, false);
+                    if (bot == null) continue;
+                    seatInfo.Mount.AttemptMount(bot);
+                    timer.Once(0.2f, () => FinishAttackCrewMount(record, state, seatInfo.Mount, bot, seatInfo.IsDriver, 0));
+                }
+                Puts("[BerriesWanted][ATTACK_HELI_SPAWNED] id=" + (vehicle.net == null ? "?" : vehicle.net.ID.ToString()) +
+                    " spawn=" + vehicle.transform.position + " heightAboveTarget=" +
+                    (vehicle.transform.position.y - target.transform.position.y).ToString("0"));
+            });
+        }
+
+        private Component FindChinookAiController(BaseEntity heli)
+        {
+            if (heli == null || heli.IsDestroyed) return null;
+            Component[] components = heli.GetComponentsInChildren<Component>(true);
+            foreach (Component component in components)
+            {
+                if (component == null) continue;
+                string typeName = component.GetType().Name;
+                if (typeName.IndexOf("CH47HelicopterAIController", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return component;
+            }
+            return null;
+        }
+
+        private bool InvokeChinookVectorMethod(Component controller, string[] methodNames, Vector3 position)
+        {
+            if (controller == null) return false;
+            foreach (string methodName in methodNames)
+            {
+                MethodInfo[] methods = controller.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                foreach (MethodInfo method in methods)
+                {
+                    if (!string.Equals(method.Name, methodName, StringComparison.OrdinalIgnoreCase)) continue;
+                    ParameterInfo[] parameters = method.GetParameters();
+                    if (parameters.Length != 1 || parameters[0].ParameterType != typeof(Vector3)) continue;
+                    try
+                    {
+                        method.Invoke(controller, new object[] { position });
+                        return true;
+                    }
+                    catch (Exception ex)
+                    {
+                        Puts("[BerriesWanted][CH47_COMMAND_FAILED] method=" + methodName + " error=" + ex.GetBaseException().Message);
+                    }
+                }
+            }
+            return false;
+        }
+
+        private void SetChinookHoverHeight(Component controller, float height)
+        {
+            if (controller == null) return;
+            string[] names = { "hoverHeight", "minHoverHeight", "targetHoverHeight", "altitudeProtection" };
+            Type type = controller.GetType();
+            foreach (string name in names)
+            {
+                try
+                {
+                    FieldInfo field = type.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    if (field != null && field.FieldType == typeof(float)) field.SetValue(controller, height);
+                    PropertyInfo property = type.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    if (property != null && property.CanWrite && property.PropertyType == typeof(float)) property.SetValue(controller, height, null);
+                }
+                catch { }
+            }
+        }
+
+        private bool TryGetNearestOilRig(Vector3 from, out Vector3 position, out string monumentName)
+        {
+            position = Vector3.zero;
+            monumentName = string.Empty;
+            float best = float.MaxValue;
+            MonumentInfo[] monuments = UnityEngine.Object.FindObjectsOfType<MonumentInfo>();
+            for (int i = 0; monuments != null && i < monuments.Length; i++)
+            {
+                MonumentInfo monument = monuments[i];
+                if (monument == null) continue;
+                string name = (monument.name ?? string.Empty).ToLowerInvariant();
+                if (!name.Contains("oilrig") && !name.Contains("oil_rig") && !name.Contains("offshore")) continue;
+                float distance = GetHorizontalDistance(from, monument.transform.position);
+                if (distance >= best) continue;
+                best = distance;
+                position = monument.transform.position;
+                monumentName = monument.name;
+            }
+            return best < float.MaxValue;
+        }
+
+        private void SpawnWantedChinook(WantedState state, BasePlayer target)
+        {
+            if (state == null || target == null || !target.IsConnected ||
+                state.Stars < 6 || HasWantedChinook(state) ||
+                GetTotalWantedEntityCount() + 9 >= MaxWantedEntities ||
+                state.Squad.Count + 9 >= MaxWantedEntitiesPerPlayer) return;
+
+            Vector3 spawn = GetAirSpawnPosition(target, 58f, UnityEngine.Random.Range(135f, 185f));
+            Quaternion rotation = Quaternion.LookRotation(
+                new Vector3(target.transform.position.x - spawn.x, 0f, target.transform.position.z - spawn.z).normalized);
+            BaseEntity heli = GameManager.server.CreateEntity(ChinookPrefab, spawn, rotation, false);
+            if (heli == null)
+            {
+                PrintError("[BerriesWanted][CH47_CREATE_FAILED] CreateEntity returned null.");
+                return;
+            }
+
+            heli.enableSaving = false;
+            heli.Spawn();
+            heli.CancelInvoke("CheckSpawnScientists");
+            heli.CancelInvoke("SpawnScientists");
+            Component ai = FindChinookAiController(heli);
+            WantedChinook record = new WantedChinook
+            {
+                Controller = heli,
+                AiController = ai,
+                Target = target,
+                State = 0,
+                LastTargetPosition = target.transform.position,
+                LastTargetSampleAt = Time.realtimeSinceStartup,
+                NextDeckShotAt = Time.realtimeSinceStartup + 3f
+            };
+            state.Chinooks.Add(record);
+            state.Squad.Add(heli);
+
+            timer.Once(1.0f, () =>
+            {
+                if (heli == null || heli.IsDestroyed || record.AiController == null)
+                {
+                    PrintWarning("[BerriesWanted][CH47_AI_CONTROLLER_MISSING] Native controller was not found; removing the unfinished Chinook.");
+                    state.Chinooks.Remove(record);
+                    state.Squad.Remove(heli);
+                    if (heli != null && !heli.IsDestroyed) heli.Kill();
+                    return;
+                }
+
+                BaseMountable[] mounts = heli.GetComponentsInChildren<BaseMountable>(true);
+                Array.Sort(mounts, (a, b) => string.Compare(a == null ? string.Empty : a.ShortPrefabName,
+                    b == null ? string.Empty : b.ShortPrefabName, StringComparison.OrdinalIgnoreCase));
+                if (mounts == null || mounts.Length < 2)
+                {
+                    PrintError("[BerriesWanted][CH47_NPC_ANCHORS_MISSING] Expected two native NPC seat anchors.");
+                    state.Chinooks.Remove(record);
+                    state.Squad.Remove(heli);
+                    heli.Kill();
+                    return;
+                }
+
+                record.Pilot = CreateAirScientist(state, target, mounts[0].transform.position, 300f, true);
+                record.Gunner = CreateAirScientist(state, target, mounts[1].transform.position, 250f, false);
+                if (record.Pilot != null)
+                {
+                    mounts[0].AttemptMount(record.Pilot);
+                    timer.Once(0.2f, () => FinishChinookSeatMount(record, mounts[0], record.Pilot, true, 0));
+                }
+                if (record.Gunner != null)
+                {
+                    mounts[1].AttemptMount(record.Gunner);
+                    timer.Once(0.2f, () => FinishChinookSeatMount(record, mounts[1], record.Gunner, false, 0));
+                }
+
+                Vector3[] deckOffsets =
+                {
+                    new Vector3(-1.1f, -0.8f, -2.0f), new Vector3(1.1f, -0.8f, -2.0f),
+                    new Vector3(-1.1f, -0.8f, -0.5f), new Vector3(1.1f, -0.8f, -0.5f),
+                    new Vector3(-1.1f, -0.8f, 1.0f), new Vector3(1.1f, -0.8f, 1.0f)
+                };
+                for (int i = 0; i < deckOffsets.Length; i++)
+                {
+                    Vector3 deckPosition = heli.transform.TransformPoint(deckOffsets[i]);
+                    HumanNPC bot = CreateAirScientist(state, target, deckPosition, 220f, false);
+                    if (bot == null) continue;
+                    DisableAirNpcNavigation(bot, false);
+                    bot.SetParent(heli);
+                    bot.transform.localPosition = deckOffsets[i];
+                    bot.transform.localRotation = Quaternion.identity;
+                    record.Crew.Add(bot);
+                    record.DeckCrew.Add(bot);
+                    record.Target = target;
+                }
+
+                Puts("[BerriesWanted][CH47_SPAWNED] id=" + (heli.net == null ? "?" : heli.net.ID.ToString()) +
+                    " deckCrew=" + record.DeckCrew.Count + "/6 seats=2");
+            });
+        }
+
+        private void FinishChinookSeatMount(WantedChinook record, BaseMountable seat, HumanNPC bot, bool pilot, int retry)
+        {
+            if (record == null || seat == null || bot == null || bot.IsDestroyed) return;
+            if (bot.GetMounted() == seat)
+            {
+                DisableAirNpcNavigation(bot, pilot);
+                if (!record.Crew.Contains(bot)) record.Crew.Add(bot);
+                Puts("[BerriesWanted][CH47_SEAT_OK] role=" + (pilot ? "PILOT" : "GUNNER"));
+                return;
+            }
+            if (bot.GetMounted() == null && seat.GetMounted() == null && retry < 5)
+            {
+                seat.AttemptMount(bot);
+                timer.Once(0.25f, () => FinishChinookSeatMount(record, seat, bot, pilot, retry + 1));
+                return;
+            }
+            if (!bot.IsDestroyed) bot.Kill();
+            PrintWarning("[BerriesWanted][CH47_SEAT_FAILED] role=" + (pilot ? "PILOT" : "GUNNER"));
+        }
+
         private void SpawnWantedBradley(WantedState s, BasePlayer target, Vector3 referencePosition)
         {
             if (s == null || GetTotalWantedEntityCount() >= MaxWantedEntities) return;
