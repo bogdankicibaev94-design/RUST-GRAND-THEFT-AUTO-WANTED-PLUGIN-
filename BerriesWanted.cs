@@ -1392,7 +1392,8 @@ namespace Oxide.Plugins
             {
                 if (entity == null || entity.IsDestroyed) continue;
                 HumanNPC npc = entity as HumanNPC;
-                if (npc != null && npc.IsDead()) continue;
+                if (npc != null && (npc.IsDead() || _wantedSniperUserIds.Contains(npc.userID)))
+                    continue; // Stationary LEP snipers provide overwatch but do not prevent an escape timer.
                 Vector3 pos = entity.transform.position;
                 float dx = pos.x - targetPos.x;
                 float dz = pos.z - targetPos.z;
