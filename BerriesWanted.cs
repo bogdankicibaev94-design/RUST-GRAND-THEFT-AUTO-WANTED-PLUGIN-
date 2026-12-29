@@ -1699,7 +1699,8 @@ namespace Oxide.Plugins
                     "weapon.mod.oilfiltersilencer",
                     "weapon.mod.sodacansilencer",
                     "weapon.mod.targetingattachment",
-                    "weapon.mod.extendedmags"
+                    "weapon.mod.extendedmags",
+                    "weapon.mod.burstmodule"
                 };
 
                 for (int i = candidates.Length - 1; i > 0; i--)
