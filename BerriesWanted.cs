@@ -234,13 +234,7 @@ namespace Oxide.Plugins
                             continue;
                         }
                         // Every vehicle must have its intended native driver mounted before scripted movement starts.
-                        if (cv.Driver == null || cv.Driver.IsDestroyed || cv.Driver.IsDead() || cv.Driver.GetMounted() == null)
-                        {
-                            if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
-                            continue;
-                        }
-                        var chaseCar = cv.Veh as ModularCar;
-                        if (chaseCar != null && chaseCar.GetDriver() != cv.Driver)
+                        if (!HasVerifiedVehicleDriver(cv))
                         {
                             if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
                             continue;
@@ -351,9 +345,7 @@ namespace Oxide.Plugins
                             if (actualDriver != null) cv.Driver = actualDriver;
                         }
 
-                        bool driverStays = cv.Driver != null && !cv.Driver.IsDestroyed &&
-                                           !cv.Driver.IsDead() && cv.Driver.GetMounted() != null &&
-                                           UnityEngine.Random.Range(0f, 1f) >= 0.60f;
+                        bool driverStays = HasVerifiedVehicleDriver(cv) && UnityEngine.Random.Range(0f, 1f) >= 0.60f;
                         cv.DriverStays = driverStays;
                         Puts($"[BerriesWanted v39.1][DRIVER_DECISION] stays={driverStays} mounted={(cv.Driver != null && cv.Driver.GetMounted() != null)} id={(cv.Driver == null || cv.Driver.net == null ? "none" : cv.Driver.net.ID.ToString())}");
 
@@ -391,6 +383,14 @@ namespace Oxide.Plugins
                     }
                     else if (cv.State == 2)
                     {
+                        if (!HasVerifiedVehicleDriver(cv))
+                        {
+                            if (rb != null) rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+                            cv.Route = null;
+                            cv.State = 5;
+                            cv.StateTimer = 8f;
+                            continue;
+                        }
                         (cv.Veh as ModularCar)?.engineController?.FinishStartingEngine();
                         if (cv.Target != null && Vector3.Distance(cv.Veh.transform.position, cv.Target.transform.position) > 150f)
                         {
@@ -407,7 +407,7 @@ namespace Oxide.Plugins
                     }
                     else if (cv.State == 4)
                     {
-                        if (cv.DriverStays && (cv.Driver == null || cv.Driver.IsDestroyed || cv.Driver.IsDead() || cv.Driver.GetMounted() == null))
+                        if (!HasVerifiedVehicleDriver(cv))
                         {
                             var lostDriver = cv.Driver;
                             cv.Driver = null;
@@ -1325,6 +1325,23 @@ namespace Oxide.Plugins
             SendReply(p, $"<color=#FF2A42>[РОЗЫСК {s.Stars}★]</color> {reason}!");
             SpawnAllTiers(p, s, false);
         }
+        private bool HasVerifiedVehicleDriver(ChaseVeh cv)
+        {
+            if (cv == null || cv.Veh == null || cv.Veh.IsDestroyed ||
+                cv.Driver == null || cv.Driver.IsDestroyed || cv.Driver.IsDead()) return false;
+            BaseMountable mount = cv.Driver.GetMounted();
+            if (mount == null || mount.IsDestroyed || mount.GetMounted() != cv.Driver) return false;
+            bool driverSeat = false;
+            foreach (var point in cv.Veh.allMountPoints)
+            {
+                if (point == null || point.mountable == null || point.mountable.IsDestroyed) continue;
+                if (point.isDriver && point.mountable == mount) { driverSeat = true; break; }
+            }
+            if (!driverSeat) return false;
+            ModularCar modular = cv.Veh as ModularCar;
+            return modular == null || modular.GetDriver() == cv.Driver;
+        }
+
         private bool HasActiveSquadEntity<T>(WantedState s) where T : BaseEntity
         {
             for (int i = 0; i < s.Squad.Count; i++)
@@ -1397,18 +1414,8 @@ namespace Oxide.Plugins
                     // Arctic patrol scientists reinforce only the tier-4 special squad.
                     if (UnityEngine.Random.Range(0f, 1f) < 0.35f && GetTotalWantedEntityCount() < MaxWantedEntities && s.Squad.Count < MaxWantedEntitiesPerPlayer)
                     {
-                        Vector3 arcticPos = GetGroundPos(p.transform.position + Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward * UnityEngine.Random.Range(150f, 190f));
-                        var arctic = GameManager.server.CreateEntity(ArcticScientistPrefab, arcticPos, Quaternion.identity) as HumanNPC;
-                        if (arctic != null)
-                        {
-                            arctic.Spawn();
-                            RegisterWantedNpc(arctic);
-                            timer.Once(0.35f, () => ActivateWantedNpcNavigation(arctic, p, "ARCTIC_SPAWN"));
-                            timer.Once(1.1f, () => ActivateWantedNpcNavigation(arctic, p, "ARCTIC_SPAWN_RETRY"));
-                            arctic.InitializeHealth(150f, 150f);
-                            ApplyScientistSuit(arctic, "hazmatsuit_scientist_arctic", "ARCTIC");
-                            s.Squad.Add(arctic);
-                        }
+                        // Special foot responders use the same connected-road spawn validation.
+                        SpawnSci(s, p, farPos, 150f, 4, false, ArcticScientistPrefab);
                     }
                 }
                 else if (lvl == 5)
@@ -1718,21 +1725,32 @@ namespace Oxide.Plugins
             });
             s.Cars.Add(cv);
         }
-        private void SpawnSci(WantedState s, BasePlayer target, Vector3 pos, float hp, int tier, bool isDriver)
+        private void SpawnSci(WantedState s, BasePlayer target, Vector3 ignoredPosition, float hp, int tier, bool isDriver, string prefabOverride = null)
         {
-            if (s.Squad.Count >= MaxWantedEntitiesPerPlayer || GetTotalWantedEntityCount() >= MaxWantedEntities) return;
-            pos = GetGroundPos(pos); string pref = tier == 6 ? _heavySci : (tier == 4 ? _rigSci : _roadSci);
-            var npc = GameManager.server.CreateEntity(pref, pos, Quaternion.identity) as HumanNPC;
-            if (npc != null)
+            if (s == null || target == null || !target.IsConnected ||
+                s.Squad.Count >= MaxWantedEntitiesPerPlayer || GetTotalWantedEntityCount() >= MaxWantedEntities) return;
+            Vector3 roadPosition;
+            Quaternion roadRotation;
+            if (!TryGetRoadSpawnPoint(target, 250f, 370f, out roadPosition, out roadRotation, "FOOT_SCIENTIST"))
             {
-                npc.Spawn();
-                RegisterWantedNpc(npc);
-                npc.InitializeHealth(hp, hp);
-                DressSci(npc, tier, isDriver);
-                s.Squad.Add(npc);
-                timer.Once(0.35f, () => ActivateWantedNpcNavigation(npc, target, "FOOT_SPAWN"));
-                timer.Once(1.1f, () => ActivateWantedNpcNavigation(npc, target, "FOOT_SPAWN_RETRY"));
+                Puts("[BerriesWanted v39.1][FOOT_SPAWN_SKIPPED] No connected road point in the 250-370m ring; no scientist spawned in a field.");
+                return;
             }
+            Vector3 spawnPosition = GetGroundPos(roadPosition);
+            string prefab = !string.IsNullOrEmpty(prefabOverride) ? prefabOverride :
+                (tier == 6 ? _heavySci : (tier == 4 ? _rigSci : _roadSci));
+            var npc = GameManager.server.CreateEntity(prefab, spawnPosition, roadRotation) as HumanNPC;
+            if (npc == null) return;
+            npc.Spawn();
+            RegisterWantedNpc(npc);
+            npc.InitializeHealth(hp, hp);
+            DressSci(npc, tier, isDriver);
+            if (prefab == OilRigScientistPrefab) ApplyScientistSuit(npc, "hazmatsuit_scientist_naval", "NAVAL");
+            else if (prefab == ArcticScientistPrefab) ApplyScientistSuit(npc, "hazmatsuit_scientist_arctic", "ARCTIC");
+            s.Squad.Add(npc);
+            timer.Once(0.35f, () => ActivateWantedNpcNavigation(npc, target, "FOOT_SPAWN"));
+            timer.Once(1.1f, () => ActivateWantedNpcNavigation(npc, target, "FOOT_SPAWN_RETRY"));
+            Puts($"[BerriesWanted v39.1][FOOT_SPAWN_ROAD_OK] prefab={prefab} pos={spawnPosition} distance={GetHorizontalDistance(spawnPosition, target.transform.position):0.0}m.");
         }
         private void OnEntityTakeDamage(BaseCombatEntity e, HitInfo info) { if (e is BasePlayer && (e as BasePlayer).userID.IsSteamId() && info?.Initiator is PatrolHelicopter && GetSt((e as BasePlayer).userID).Stars >= 5) info.damageTypes.ScaleAll(0.45f); }
     }
