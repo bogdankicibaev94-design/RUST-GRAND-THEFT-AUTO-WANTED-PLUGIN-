@@ -120,32 +120,32 @@ namespace Oxide.Plugins
         {
             switch (icon)
             {
-                case "axe.salvaged": case "hatchet": return "3455337974";
+                case "axe.salvaged": case "hatchet": return "3728791737";
                 case "pickaxe": return "3455336904";
                 case "rifle.ak": return "2985352193";
                 case "rifle.m39": return "3570766836";
                 case "rifle.lr300": return "3429667556";
-                case "rifle.l96": return "3407241985";
+                case "rifle.l96": return "3607857886";
                 case "rifle.bolt": return "3700910960";
                 case "rifle.semiauto": return "3198691566";
-                case "smg.mp5": return "3041048275";
+                case "smg.mp5": return "3758948772";
                 case "smg.thompson": return "3446582367";
-                case "shotgun.pump": return "3491840466";
-                case "shotgun.spas12": return "3337876548";
+                case "shotgun.pump": return "2811525217";
                 case "rocket.launcher": return "2800131400";
-                case "pistol.revolver": return "1952014275";
-                case "coffeecan.helmet": case "heavy.plate.helmet": return "3577263206";
-                case "metal.facemask": return "3736458985";
-                case "roadsign.jacket": return "3577264305";
+                case "pistol.revolver": return "3758930475";
+                case "coffeecan.helmet": case "heavy.plate.helmet": return "3572447897";
+                case "metal.facemask": return "2282300338";
+                case "roadsign.jacket": return "3572370817";
                 case "roadsign.kilt": return "3577265259";
                 case "metal.plate.torso": case "heavy.plate.jacket": return "3581666618";
                 case "hoodie": return "3494947807";
                 case "pants": return "3494948421";
-                case "sleepingbag": return "3004971981";
-                case "box.wooden": return "2781534989";
-                case "furnace": return "3441368877";
-                case "door.hinged.toptier": return "3013109448";
                 case "knife.combat": case "machete": return "3781256295";
+                case "crossbow": return "3728786806";
+                case "sleepingbag": return "3805708750";
+                case "box.wooden": return "3806095813";
+                case "furnace": return "3810046712";
+                case "door.hinged.toptier": return "3013109448";
                 default: return "";
             }
         }
@@ -987,11 +987,11 @@ namespace Oxide.Plugins
         {
             string[] ids =
             {
-                "2985352193", "3455337974", "3455336904", "3570766836", "3429667556",
-                "3407241985", "3700910960", "3198691566", "3041048275", "3446582367",
-                "3491840466", "3337876548", "2800131400", "1952014275", "3577263206",
-                "3736458985", "3577264305", "3577265259", "3581666618", "3494947807",
-                "3494948421", "3004971981", "2781534989", "3441368877", "3013109448"
+                "3728791737", "3455336904", "2985352193", "3570766836", "3429667556",
+                "3607857886", "3700910960", "3198691566", "3758948772", "3446582367",
+                "2811525217", "2800131400", "3758930475", "3572447897", "2282300338",
+                "3572370817", "3577265259", "3581666618", "3494947807", "3494948421",
+                "3728786806", "3805708750", "3806095813", "3810046712", "3013109448"
             };
             StringBuilder body = new StringBuilder();
             body.Append("itemcount=").Append(ids.Length);
