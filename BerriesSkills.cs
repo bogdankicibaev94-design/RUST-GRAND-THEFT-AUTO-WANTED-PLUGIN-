@@ -150,6 +150,67 @@ namespace Oxide.Plugins
             }
         }
 
+        private static string GetWorkshopIdForSkill(string id, string fallbackIcon)
+        {
+            switch (id)
+            {
+                case "wood": return "3728791737";
+                case "wood_forest": return "3719755251";
+                case "wood_timber": return "3719308138";
+                case "wood_ancient": return "3719755251";
+                case "ore": return "3455336904";
+                case "ore_vein": return "3719756222";
+                case "ore_expert": return "3719309585";
+                case "ore_geologist": return "3455336904";
+                case "dmg": return "3788795027";
+                case "dmg_hunter": return "3198691566";
+                case "dmg_veteran": return "3429667556";
+                case "dmg_elite": return "3570766836";
+                case "crit": return "3740992337";
+                case "crit_focus": return "3741056266";
+                case "crit_eye": return "3741207133";
+                case "crit_deadshot": return "3789383173";
+                case "boom_chain": return "2800131400";
+                case "bleed": return "3781339174";
+                case "bleed_assault": return "3781052053";
+                case "bleed_storm": return "3758948772";
+                case "bleed_master": return "3672434802";
+                case "def_shell": return "2282300338";
+                case "def_guard": return "3572370817";
+                case "def_fortress": return "3572447897";
+                case "thorns": return "3572447897";
+                case "thorns_counter": return "3581666618";
+                case "thorns_master": return "3581666618";
+                case "scrap": return "3806095813";
+                case "scrap_hunter": return "2781534989";
+                case "comp": return "3806095813";
+                case "comp_scavenger": return "2781534989";
+                case "ammo": return "2985352193";
+                case "ammo_saver": return "3758930475";
+                case "ammo_precision": return "3198691566";
+                case "ammo_master": return "3570766836";
+                case "luck": return "3810046712";
+                case "med_firstaid": return "3805708750";
+                case "health_regen": return "3805708750";
+                case "med_triage": return "3805708750";
+                case "rad_purify": return "2282300338";
+                case "veh_mechanic": return "3810046712";
+                case "veh_armor": return "3572447897";
+                case "veh_driver": return "3429667556";
+                case "veh_repair": return "3810046712";
+                case "veh_explorer": return "3806095813";
+                case "eng_crafter": return "3810046712";
+                case "eng_builder": return "3013109448";
+                case "eng_weapon": return "2985352193";
+                case "eng_recycler": return "3806095813";
+                case "eng_engineer": return "3810046712";
+                case "eng_reinforce": return "3572370817";
+                case "eng_fortress": return "3013109448";
+                case "eng_logistics": return "2781534989";
+                default: return GetWorkshopIdForIcon(fallbackIcon);
+            }
+        }
+
         private static void ApplyWorkbenchLayout(List<SkillNode> tree)
         {
             int[] rowCounts = { 1, 2, 4, 6, 7 };
@@ -219,6 +280,7 @@ namespace Oxide.Plugins
                         node.Max = GetSkillMaxRank(node.Id);
                         node.Title = SkillTitles[tab][descriptionOrder[tab][cursor - 1]];
                         node.Desc = SkillDescriptions[tab][descriptionOrder[tab][cursor - 1]];
+                        node.WorkshopId = GetWorkshopIdForSkill(node.Id, node.ItemIcon);
                         node.X = (1f - rowCounts[row] * CardWidth - (rowCounts[row] - 1) * CardGap) * 0.5f + column * (CardWidth + CardGap);
                         node.Y = 0.665f - row * 0.132f;
                         node.ParentId = row == 0 ? "" : previous[parentsByTab[tab][row][column]].Id;
@@ -987,11 +1049,16 @@ namespace Oxide.Plugins
         {
             string[] ids =
             {
-                "3728791737", "3455336904", "2985352193", "3570766836", "3429667556",
-                "3607857886", "3700910960", "3198691566", "3758948772", "3446582367",
-                "2811525217", "2800131400", "3758930475", "3572447897", "2282300338",
-                "3572370817", "3577265259", "3581666618", "3494947807", "3494948421",
-                "3728786806", "3805708750", "3806095813", "3810046712", "3013109448"
+                "3728791737", "3719755251", "3719308138", "3455336904", "3719756222",
+                "3719309585", "2985352193", "3788795027", "3198691566", "3429667556",
+                "3570766836", "3740992337", "3741056266", "3741207133", "3789383173",
+                "2800131400", "3781339174", "3781052053", "3758948772", "3672434802",
+                "2282300338", "3572370817", "3572447897", "3581666618", "3806095813",
+                "2781534989", "3810046712", "3805708750", "3013109448", "3758930475",
+                "2811525217", "3671949974", "3671954165", "3732701417", "3732837148",
+                "3741207133", "3805164876", "3772898230", "3797389807", "3809617320",
+                "3701501983", "3701563332", "3789526033", "3789228582", "3789570778",
+                "3686435536", "3781460922", "3781244590", "3732499841", "3429667556"
             };
             StringBuilder body = new StringBuilder();
             body.Append("itemcount=").Append(ids.Length);
@@ -1120,8 +1187,9 @@ namespace Oxide.Plugins
 
             if (multiplier > 1f)
                 item.amount = Mathf.Max(1, Mathf.CeilToInt(item.amount * multiplier));
-            if (GetSkill(uid, "smelt_master") > 0 && (name == "metal.ore" || name == "hq.metal.ore"))
-                AddXp(player, 4f);
+            if (name == "metal.ore" && GetSkill(uid, "smelt_master") > 0 &&
+                UnityEngine.Random.Range(0f, 1f) < 0.20f * GetSkill(uid, "smelt_master"))
+                GiveSkillItem(player, "metal.fragments", UnityEngine.Random.Range(10, 26) * GetSkill(uid, "smelt_master"));
             AddXp(player, 10f);
         }
 
@@ -1379,7 +1447,8 @@ namespace Oxide.Plugins
                 + GetSkill(uid, "meds_surgeon") * 2f + GetSkill(uid, "meds_trauma") * 2f
                 + GetSkill(uid, "medical_syringe") * 2f + GetSkill(uid, "medical_doctor") * 2f
                 + GetSkill(uid, "medical_surgeon") * 2f + GetSkill(uid, "medical_master") * 2f
-                + GetSkill(uid, "med_triage") * 2f + GetSkill(uid, "health_recovery") * 2f;
+                + GetSkill(uid, "med_triage") * 2f + GetSkill(uid, "health_recovery") * 2f
+                + GetSkill(uid, "meds_master") * 2f;
             if (healedPlayer.health < 40f)
                 bonusHeal += GetSkill(uid, "med_emergency") * 2f + GetSkill(uid, "health_master") * 2f;
             if (bonusHeal > 0f)
