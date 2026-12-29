@@ -25,6 +25,8 @@ namespace Oxide.Plugins
         private Dictionary<ulong, PlayerData> _data = new Dictionary<ulong, PlayerData>();
         private readonly Dictionary<ulong, int> _tab = new Dictionary<ulong, int>();
         private readonly Dictionary<ulong, float> _mountXpCooldown = new Dictionary<ulong, float>();
+        private readonly Dictionary<ulong, Vector3> _vehicleTravelPositions = new Dictionary<ulong, Vector3>();
+        private readonly Dictionary<ulong, float> _vehicleTravelXpCooldown = new Dictionary<ulong, float>();
         private readonly HashSet<ulong> _openUi = new HashSet<ulong>();
         private readonly Dictionary<string, string> _workshopPreviewUrls = new Dictionary<string, string>();
         private readonly List<SkillNode> _tree = BuildSkillTree();
@@ -98,13 +100,13 @@ namespace Oxide.Plugins
             new string[] { "Добыча дерева +25% за ранг.", "Добыча металлической руды +20%.", "Добыча серной руды +20%.", "При подборе ресурсов выдаётся дополнительная часть стека.", "Шанс найти бонусную древесину при рубке.", "Шанс получить металлические фрагменты с рудной жилы.", "Шанс получить фрагменты сразу при добыче руды.", "Редкий бонус HQM при добыче высококачественной руды.", "Количество HQM-руды увеличивается.", "Больше металлических фрагментов с жил.", "Дополнительная сера с серной жилы.", "Небольшой шанс бонусных взрывчатых компонентов.", "Дополнительная сера при успешной добыче.", "Шанс получить второй древесный бонус.", "Иногда древесина сопровождается углём.", "Дополнительная металлическая руда при добыче.", "Шанс найти дополнительную HQM-руду.", "Поднятый скрап увеличивается на 25%.", "При подборе иногда находится дополнительный компонент.", "Больше ткани и кожи при подборе." },
             new string[] { "Урон по NPC +12% за ранг.", "Шанс критического попадания по NPC.", "Взрывчатка наносит NPC больше урона.", "Лечение за убийство NPC.", "Бонус урона из дробовиков.", "Дополнительный урон по учёным.", "Критические попадания становятся сильнее.", "Дополнительный урон по тяжёлым учёным.", "Дополнительный урон по Bradley.", "Бонус урона из болтовок и L96.", "Увеличивает множитель критического попадания.", "Урон гранатами по NPC увеличен.", "Урон ракетами по NPC увеличен.", "Взрывчатка сильнее действует на Bradley.", "Лечение за убийство животных.", "Лечение за убийство NPC холодным оружием.", "Дополнительное лечение за убийство элитного NPC.", "Бонус урона из ПП.", "Дополнительный урон из помповых дробовиков.", "Дополнительный урон из автоматических винтовок." },
             new string[] { "Снижает получаемый урон от NPC.", "Шанс полностью погасить удар NPC.", "Пассивно снижает радиационное отравление.", "Постепенно восстанавливает здоровье.", "Усиливает лечение медицинскими предметами.", "Снижает урон от выстрелов NPC.", "Дополнительно уменьшает накопление радиации.", "Снижает урон ближних атак NPC.", "Дополнительно снижает весь урон от NPC.", "Ускоряет пассивное очищение радиации.", "Снижает радиационный урон ещё сильнее.", "Дополнительная пассивная регенерация.", "Постепенно восстанавливает калории.", "Постепенно восстанавливает воду.", "Больше лечения при использовании шприца.", "Больше лечения от аптечки.", "Усиливает лечение при низком здоровье.", "Дополнительно уменьшает урон от выстрелов NPC.", "После сильного попадания восстанавливает здоровье.", "Дополнительный шанс блокировать удар NPC." },
-            new string[] { "Шанс получить дополнительный скрап с бочек.", "Шанс получить дополнительный компонент с бочек.", "Шанс не потратить патрон при выстреле.", "Увеличивает опыт за действия.", "Больше скрапа с бочек и ящиков.", "Дополнительные трубы и шестерни в трофеях.", "Дополнительный шанс сохранить патрон пистолета.", "Дополнительный скрап за убийство NPC.", "Увеличивает количество бонусного скрапа.", "Компонент за убийство NPC.", "Бонусная находка содержит больше компонентов.", "Шанс сохранить патроны винтовки.", "Дополнительный шанс сохранить боеприпас.", "Больше опыта за сбор трофеев.", "Больше опыта за разбитые бочки.", "Дополнительный шанс бонусной награды с бочек.", "Дополнительная награда за убийство NPC.", "Шанс получить скрап при убийстве NPC.", "Шанс получить немного HQM с трофеев.", "Дополнительный шанс случайной редкой награды." },
+            new string[] { "Шанс получить дополнительный скрап с бочек.", "Шанс получить дополнительный компонент с бочек.", "Шанс не потратить патрон при выстреле.", "Увеличивает опыт за действия.", "Больше скрапа с бочек и ящиков.", "Дополнительные трубы и шестерни в трофеях.", "Дополнительный шанс сохранить патрон пистолета.", "Дополнительный скрап за убийство NPC.", "Увеличивает количество бонусного скрапа.", "Компонент за убийство NPC.", "Бонусная находка содержит больше компонентов.", "Шанс сохранить патроны винтовки.", "Дополнительный шанс сохранить боеприпас.", "Больше опыта за сбор трофеев.", "Больше опыта за разбитые бочки.", "Дополнительный шанс бонусной награды с бочек.", "Больше опыта за убийство NPC.", "Шанс получить скрап при убийстве NPC.", "Шанс получить немного HQM с трофеев.", "Дополнительный шанс случайной редкой награды." },
             new string[] { "Пассивное восстановление здоровья.", "Ускоряет постепенное лечение.", "Ускоряет снижение радиации.", "Усиливает лечение союзников шприцом.", "Постепенно восстанавливает калории.", "Дополнительное лечение от аптечки.", "Снижает радиационный урон.", "При низком здоровье пассивное лечение сильнее.", "Лечение за убийство NPC.", "Ускоряет восстановление воды.", "Ускоряет восстановление калорий и воды.", "Снижает урон NPC при низком здоровье.", "Пассивно очищает радиацию.", "Дополнительное лечение при критически низком здоровье.", "Поддерживает калории и воду, когда они падают.", "Дополнительное лечение при применении шприца.", "Усиливает лечение от аптечек.", "Больше лечения при лечении другого игрока.", "Повышает эффективность лечения на низком здоровье.", "Дополнительно уменьшает радиационное отравление." },
             new string[] { "Снижает урон, получаемый транспортом с экипажем.", "Снижает урон игроку внутри транспорта.", "Опыт за посадку за руль.", "Увеличивает стойкость корпуса транспорта.", "Дополнительный опыт за управление транспортом.", "Снижает урон пассажирам транспортного средства.", "Бонусный опыт за поездки с экипажем.", "Дополнительно снижает урон транспорту.", "Сильнее защищает водителя и пассажиров от NPC.", "Снижает урон от учёных во время поездки.", "Уменьшает урон транспорту при столкновениях.", "Дополнительная защита пассажиров.", "Опыт за длительную поездку.", "Ещё сильнее уменьшает урон транспорту.", "Снижает урон игроку при движении на машине.", "Увеличивает опыт за посадку и поездку.", "Усиливает защиту экипажа от NPC.", "Дополнительно снижает урон пассажирам.", "Пассивное лечение во время поездки.", "Дополнительная защита и опыт в транспорте." },
-            new string[] { "Ускоряет изготовление любых предметов.", "Ускоряет изготовление строительных предметов.", "Ускоряет изготовление оружия и боеприпасов.", "Дополнительно уменьшает время изготовления.", "Ускоряет изготовление дверей и строительных модулей.", "Ускоряет изготовление металлических предметов.", "Больше опыта за изготовление предметов.", "Ускоряет изготовление компонентов.", "Ускоряет изготовление брони.", "Ускоряет изготовление медицинских предметов и модулей.", "Шанс получить дополнительный металл после изготовления.", "Больше опыта за изготовление изученных предметов.", "Ускоряет изготовление компонентов и контейнеров.", "Повышает опыт и немного ускоряет любой крафт.", "Ускоряет изготовление бронированных дверей и укреплений.", "Шанс получить дополнительный предмет после изготовления.", "Дополнительный опыт за изготовление контейнеров и компонентов.", "Ускоряет изготовление промышленных компонентов.", "Шанс получить бонусные компоненты после крафта.", "Сильнее ускоряет длинные предметы." }
+            new string[] { "Ускоряет изготовление любых предметов.", "Ускоряет изготовление строительных предметов.", "Ускоряет изготовление оружия и боеприпасов.", "Дополнительно уменьшает время изготовления.", "Ускоряет изготовление дверей и строительных модулей.", "Ускоряет изготовление металлических предметов.", "Больше опыта за изготовление предметов.", "Ускоряет изготовление компонентов.", "Ускоряет изготовление брони.", "Ускоряет изготовление медицинских предметов и модулей.", "Шанс получить дополнительный металл после изготовления.", "Больше опыта за изготовление изученных предметов.", "Дополнительный опыт за изготовление контейнеров и компонентов.", "Повышает опыт и немного ускоряет любой крафт.", "Ускоряет изготовление бронированных дверей и укреплений.", "Шанс получить дополнительный предмет после изготовления.", "Снижает время изготовления ещё на 4%.", "Ускоряет изготовление промышленных компонентов.", "Шанс получить бонусные компоненты после крафта.", "Сильнее ускоряет длинные предметы." }
         };
 
-        private static int GetSkillMaxRank(string id)
+private static int GetSkillMaxRank(string id)
         {
             switch (id)
             {
@@ -647,19 +649,16 @@ namespace Oxide.Plugins
                 EffectNetwork.Send(new Effect(fx, player, 0, Vector3.zero, Vector3.forward), player.net.connection);
         }
 
-        private void AddXp(BasePlayer player, float amount)
+        private void AddXp(BasePlayer player, float amount, string activity = "general")
         {
             if (player == null || !player.userID.IsSteamId() || amount <= 0f) return;
             PlayerData data = GetData(player.userID);
-            float multiplier = 1f
-                + GetSkill(player.userID, "luck") * 0.20f
-                + GetSkill(player.userID, "luck_coin") * 0.05f
-                + GetSkill(player.userID, "luck_gold") * 0.08f
-                + GetSkill(player.userID, "luck_master") * 0.10f
-                + GetSkill(player.userID, "craft") * 0.04f
-                + GetSkill(player.userID, "craft_speed") * 0.03f
-                + GetSkill(player.userID, "craft_expert") * 0.05f
-                + GetSkill(player.userID, "craft_master") * 0.06f;
+            float multiplier = 1f + GetSkill(player.userID, "luck") * 0.20f;
+            if (activity == "barrel")
+                multiplier += GetSkill(player.userID, "craft") * 0.04f
+                    + GetSkill(player.userID, "craft_speed") * 0.03f;
+            else if (activity == "npc")
+                multiplier += GetSkill(player.userID, "craft_master") * 0.06f;
             data.Xp += amount * Mathf.Min(1.75f, multiplier);
 
             bool leveled = false;
@@ -1109,6 +1108,34 @@ namespace Oxide.Plugins
                 if (player == null || !player.IsConnected || player.IsDead()) continue;
                 ulong uid = player.userID;
 
+                BaseMountable currentMount = player.GetMounted();
+                BaseVehicle currentVehicle = currentMount == null ? null : currentMount.GetComponentInParent<BaseVehicle>();
+                int travelRank = GetSkill(uid, "veh_explorer") + GetSkill(uid, "veh_route") + GetSkill(uid, "veh_master_2");
+                if (currentVehicle != null && travelRank > 0)
+                {
+                    Vector3 currentPosition = currentVehicle.transform.position;
+                    Vector3 previousPosition;
+                    if (!_vehicleTravelPositions.TryGetValue(uid, out previousPosition))
+                        _vehicleTravelPositions[uid] = currentPosition;
+                    else if (GetHorizontalDistance(previousPosition, currentPosition) >= 25f)
+                    {
+                        _vehicleTravelPositions[uid] = currentPosition;
+                        float now = Time.realtimeSinceStartup;
+                        float lastXp;
+                        if (!_vehicleTravelXpCooldown.TryGetValue(uid, out lastXp) || now - lastXp >= 60f)
+                        {
+                            _vehicleTravelXpCooldown[uid] = now;
+                            float travelXp = GetSkill(uid, "veh_explorer") * 6f
+                                + GetSkill(uid, "veh_route") * 8f + GetSkill(uid, "veh_master_2") * 4f;
+                            AddXp(player, travelXp, "vehicle");
+                        }
+                    }
+                }
+                else
+                {
+                    _vehicleTravelPositions.Remove(uid);
+                }
+
                 float heal = GetSkill(uid, "med_firstaid") * 0.35f
                     + GetSkill(uid, "health_regen") * 0.20f
                     + GetSkill(uid, "regen") * 0.15f
@@ -1192,7 +1219,7 @@ namespace Oxide.Plugins
             if (name == "metal.ore" && GetSkill(uid, "smelt_master") > 0 &&
                 UnityEngine.Random.Range(0f, 1f) < 0.20f * GetSkill(uid, "smelt_master"))
                 GiveSkillItem(player, "metal.fragments", UnityEngine.Random.Range(10, 26) * GetSkill(uid, "smelt_master"));
-            AddXp(player, 10f);
+            AddXp(player, 10f, "harvest");
         }
 
         private object OnItemPickup(Item item, BasePlayer player)
@@ -1280,7 +1307,7 @@ namespace Oxide.Plugins
 
             if (entity is NPCPlayer || entity is BaseAnimalNPC || entity is BradleyAPC)
             {
-                AddXp(player, entity is BradleyAPC ? 110f : 65f);
+                AddXp(player, entity is BradleyAPC ? 110f : 65f, "npc");
                 bool animal = entity is BaseAnimalNPC;
                 bool scientist = entity is NPCPlayer && !string.IsNullOrEmpty(entity.ShortPrefabName) && entity.ShortPrefabName.Contains("scientist");
                 int heal = GetSkill(uid, "vamp") * 6;
@@ -1297,7 +1324,7 @@ namespace Oxide.Plugins
             }
             else if (!string.IsNullOrEmpty(entity.ShortPrefabName) && entity.ShortPrefabName.Contains("barrel"))
             {
-                AddXp(player, 25f + GetSkill(uid, "craft_speed") * 5f);
+                AddXp(player, 25f, "barrel");
                 GrantBonusLoot(player, true);
             }
         }
@@ -1448,11 +1475,12 @@ namespace Oxide.Plugins
             float bonusHeal = GetSkill(uid, "meds") * 2f
                 + GetSkill(uid, "meds_surgeon") * 2f + GetSkill(uid, "meds_trauma") * 2f
                 + GetSkill(uid, "medical_syringe") * 2f + GetSkill(uid, "medical_doctor") * 2f
-                + GetSkill(uid, "medical_surgeon") * 2f + GetSkill(uid, "medical_master") * 2f
-                + GetSkill(uid, "med_triage") * 2f + GetSkill(uid, "health_recovery") * 2f
-                + GetSkill(uid, "meds_master") * 2f;
+                + GetSkill(uid, "health_recovery") * 2f;
+            if (healedPlayer != fromPlayer)
+                bonusHeal += GetSkill(uid, "med_triage") * 2f + GetSkill(uid, "medical_surgeon") * 2f;
             if (healedPlayer.health < 40f)
-                bonusHeal += GetSkill(uid, "med_emergency") * 2f + GetSkill(uid, "health_master") * 2f;
+                bonusHeal += GetSkill(uid, "med_emergency") * 2f + GetSkill(uid, "health_master") * 2f
+                    + GetSkill(uid, "meds_master") * 2f + GetSkill(uid, "medical_master") * 2f;
             if (bonusHeal > 0f)
             {
                 timer.Once(0.1f, () =>
@@ -1525,10 +1553,15 @@ namespace Oxide.Plugins
             BasePlayer player = crafter == null ? null : crafter.owner;
             if (player == null || item == null || item.info == null) return;
             ulong uid = player.userID;
+            string craftedName = item.info.shortname ?? "";
+            bool logisticsItem = craftedName.StartsWith("box.") || craftedName == "locker" ||
+                craftedName == "stash.small" || craftedName == "gears" || craftedName == "metalpipe" ||
+                craftedName == "metalspring" || craftedName == "sheetmetal" || craftedName == "sewingkit" ||
+                craftedName == "metalblade" || craftedName == "rope";
             float xp = Mathf.Max(1, item.amount) * 2f + GetSkill(uid, "eng_recycler") * 2f
-                + GetSkill(uid, "eng_research") * 3f + GetSkill(uid, "eng_logistics") * 2f
+                + GetSkill(uid, "eng_research") * 3f + (logisticsItem ? GetSkill(uid, "eng_logistics") * 2f : 0f)
                 + GetSkill(uid, "eng_master") * 3f;
-            AddXp(player, xp);
+            AddXp(player, xp, "craft");
 
             if (GetSkill(uid, "eng_salvage") > 0 &&
                 UnityEngine.Random.Range(0f, 1f) < 0.12f * GetSkill(uid, "eng_salvage"))
@@ -1575,7 +1608,7 @@ namespace Oxide.Plugins
                 if (!_mountXpCooldown.TryGetValue(uid, out last) || now - last >= 120f)
                 {
                     _mountXpCooldown[uid] = now;
-                    AddXp(player, xp);
+                    AddXp(player, xp, "vehicle");
                 }
             }
             int repairRank = GetSkill(uid, "veh_repair");
