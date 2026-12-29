@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta10")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta11")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1434,30 +1434,90 @@ namespace Oxide.Plugins
         }
         private void DressSci(HumanNPC npc, int tier, bool isDriver)
         {
-            // Preserve native prefab equipment unless a dedicated scientist suit is assigned below.
+            if (npc == null || npc.IsDestroyed || npc.IsDead()) return;
+            if (tier >= 6 || (npc.ShortPrefabName != null && npc.ShortPrefabName.Contains("heavy"))) return;
+
+            int preset = UnityEngine.Random.Range(0, 5);
+            string division = "ROAD";
+            string prefabName = npc.ShortPrefabName ?? string.Empty;
+            if (prefabName.Contains("arctic")) division = "ARCTIC";
+            else if (prefabName.Contains("oilrig")) division = "NAVAL";
+
+            timer.Once(0.75f, () => ApplyScientistLoadout(npc, division, preset, 0));
         }
-        private void ApplyScientistSuit(HumanNPC npc, string shortname, string label)
+
+        private void ApplyScientistLoadout(HumanNPC npc, string division, int preset, int retry)
         {
-            timer.Once(0.5f, () =>
+            if (npc == null || npc.IsDestroyed || npc.IsDead()) return;
+            if (npc.inventory == null || npc.inventory.containerWear == null)
             {
-                if (npc == null || npc.IsDestroyed || npc.inventory == null || npc.inventory.containerWear == null) return;
-                Item suit = ItemManager.CreateByName(shortname, 1);
-                if (suit == null)
-                {
-                    Puts($"[BerriesWanted v39] Не удалось создать костюм {shortname} для {label}.");
-                    return;
-                }
-                npc.inventory.containerWear.Clear();
-                if (!suit.MoveToContainer(npc.inventory.containerWear))
-                {
-                    suit.Remove();
-                    Puts($"[BerriesWanted v39] Не удалось надеть костюм {shortname} на {label}.");
-                    return;
-                }
-                npc.SendNetworkUpdateImmediate();
-                Puts($"[BerriesWanted v39] Костюм назначен: {label} | {shortname}.");
-            });
+                if (retry < 4)
+                    timer.Once(0.25f, () => ApplyScientistLoadout(npc, division, preset, retry + 1));
+                else
+                    Puts($"[BerriesWanted][LOADOUT_FAILED] division={division}; NPC wear inventory did not initialize.");
+                return;
+            }
+
+            npc.inventory.containerWear.Clear();
+            switch (preset)
+            {
+                case 0: // BLACK OPS
+                    AddScientistWear(npc, "coffeecan.helmet", 3706342753UL);
+                    AddScientistWear(npc, "roadsign.jacket", 3706343718UL);
+                    AddScientistWear(npc, "roadsign.kilt", 3706344953UL);
+                    AddScientistWear(npc, "shoes.boots", 2090776132UL);
+                    AddScientistWear(npc, "burlap.gloves", 2090790324UL);
+                    break;
+                case 1: // BLACKOUT
+                    AddScientistWear(npc, "coffeecan.helmet", 2120618167UL);
+                    AddScientistWear(npc, "roadsign.jacket", 2120615642UL);
+                    AddScientistWear(npc, "roadsign.kilt", 2120628865UL);
+                    AddScientistWear(npc, "shoes.boots", 2090776132UL);
+                    AddScientistWear(npc, "burlap.gloves", 2090790324UL);
+                    break;
+                case 2: // BLACKOUT ARMORED
+                    AddScientistWear(npc, "metal.facemask", 2105454370UL);
+                    AddScientistWear(npc, "metal.plate.torso", 2105505757UL);
+                    AddScientistWear(npc, "roadsign.kilt", 2120628865UL);
+                    AddScientistWear(npc, "shoes.boots", 2090776132UL);
+                    AddScientistWear(npc, "burlap.gloves", 2090790324UL);
+                    break;
+                case 3: // REDLINE
+                    AddScientistWear(npc, "coffeecan.helmet", 3706342753UL);
+                    AddScientistWear(npc, "metal.plate.torso", 2105505757UL);
+                    AddScientistWear(npc, "roadsign.kilt", 3706344953UL);
+                    AddScientistWear(npc, "shoes.boots", 2090776132UL);
+                    AddScientistWear(npc, "burlap.gloves", 2090790324UL);
+                    break;
+                default: // NIGHT OPS
+                    AddScientistWear(npc, "coffeecan.helmet", 2120618167UL);
+                    AddScientistWear(npc, "roadsign.jacket", 3706343718UL);
+                    AddScientistWear(npc, "roadsign.kilt", 2120628865UL);
+                    AddScientistWear(npc, "shoes.boots", 2090776132UL);
+                    AddScientistWear(npc, "burlap.gloves", 2090790324UL);
+                    break;
+            }
+
+            npc.SendNetworkUpdateImmediate();
+            Puts($"[BerriesWanted][LOADOUT_APPLIED] division={division} preset={preset + 1}/5 npc={npc.ShortPrefabName}.");
         }
+
+        private void AddScientistWear(HumanNPC npc, string shortname, ulong skinId)
+        {
+            if (npc == null || npc.IsDestroyed || npc.inventory == null || npc.inventory.containerWear == null) return;
+            Item item = ItemManager.CreateByName(shortname, 1, skinId);
+            if (item == null)
+            {
+                Puts($"[BerriesWanted][LOADOUT_ITEM_MISSING] item={shortname} skin={skinId}.");
+                return;
+            }
+            if (!item.MoveToContainer(npc.inventory.containerWear))
+            {
+                item.Remove();
+                Puts($"[BerriesWanted][LOADOUT_SLOT_FAILED] item={shortname} skin={skinId}.");
+            }
+        }
+
         private void EquipCar(BaseVehicle veh, int tier)
         {
             if (veh == null || veh.IsDestroyed) return;
@@ -1709,10 +1769,7 @@ namespace Oxide.Plugins
                     float hp = tier == 6 ? 300f : (tier == 4 ? 150f : 120f);
                     bot.InitializeHealth(hp, hp);
                     DressSci(bot, tier, seat.IsDriver);
-                    if (actualPrefab == OilRigScientistPrefab)
-                        ApplyScientistSuit(bot, "hazmatsuit_scientist_naval", "NAVAL");
-                    else if (actualPrefab == ArcticScientistPrefab)
-                        ApplyScientistSuit(bot, "hazmatsuit_scientist_arctic", "ARCTIC");
+
 
                     cv.PendingMounts++;
                     timer.Once(0.1f, () => FinishCrewMount(cv, s, veh, mount, bot, seat.IsDriver, 0));
@@ -1742,8 +1799,7 @@ namespace Oxide.Plugins
             RegisterWantedNpc(npc);
             npc.InitializeHealth(hp, hp);
             DressSci(npc, tier, isDriver);
-            if (prefab == OilRigScientistPrefab) ApplyScientistSuit(npc, "hazmatsuit_scientist_naval", "NAVAL");
-            else if (prefab == ArcticScientistPrefab) ApplyScientistSuit(npc, "hazmatsuit_scientist_arctic", "ARCTIC");
+
             s.Squad.Add(npc);
             timer.Once(0.35f, () => ActivateWantedNpcNavigation(npc, target, "FOOT_SPAWN"));
             timer.Once(1.1f, () => ActivateWantedNpcNavigation(npc, target, "FOOT_SPAWN_RETRY"));
