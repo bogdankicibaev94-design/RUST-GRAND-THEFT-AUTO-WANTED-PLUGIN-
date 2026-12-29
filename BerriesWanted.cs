@@ -2055,17 +2055,41 @@ namespace Oxide.Plugins
                     return;
                 }
 
-                record.Pilot = CreateAirScientist(state, target, mounts[0].transform.position, 300f, true);
-                record.Gunner = CreateAirScientist(state, target, mounts[1].transform.position, 250f, false);
-                if (record.Pilot != null)
+                // Reuse CH47's own native seat occupants if the Rust build spawned them.
+                record.Pilot = mounts[0].GetMounted() as HumanNPC;
+                if (record.Pilot == null)
                 {
-                    mounts[0].AttemptMount(record.Pilot);
-                    timer.Once(0.2f, () => FinishChinookSeatMount(record, mounts[0], record.Pilot, true, 0));
+                    record.Pilot = CreateAirScientist(state, target, mounts[0].transform.position, 300f, true);
+                    if (record.Pilot != null)
+                    {
+                        mounts[0].AttemptMount(record.Pilot);
+                        timer.Once(0.2f, () => FinishChinookSeatMount(record, mounts[0], record.Pilot, true, 0));
+                    }
                 }
-                if (record.Gunner != null)
+                else
                 {
-                    mounts[1].AttemptMount(record.Gunner);
-                    timer.Once(0.2f, () => FinishChinookSeatMount(record, mounts[1], record.Gunner, false, 0));
+                    RegisterWantedNpc(record.Pilot);
+                    if (!state.Squad.Contains(record.Pilot)) state.Squad.Add(record.Pilot);
+                    if (!record.Crew.Contains(record.Pilot)) record.Crew.Add(record.Pilot);
+                    DisableAirNpcNavigation(record.Pilot, true);
+                }
+
+                record.Gunner = mounts[1].GetMounted() as HumanNPC;
+                if (record.Gunner == null)
+                {
+                    record.Gunner = CreateAirScientist(state, target, mounts[1].transform.position, 250f, false);
+                    if (record.Gunner != null)
+                    {
+                        mounts[1].AttemptMount(record.Gunner);
+                        timer.Once(0.2f, () => FinishChinookSeatMount(record, mounts[1], record.Gunner, false, 0));
+                    }
+                }
+                else
+                {
+                    RegisterWantedNpc(record.Gunner);
+                    if (!state.Squad.Contains(record.Gunner)) state.Squad.Add(record.Gunner);
+                    if (!record.Crew.Contains(record.Gunner)) record.Crew.Add(record.Gunner);
+                    DisableAirNpcNavigation(record.Gunner, false);
                 }
 
                 Vector3[] deckOffsets =
@@ -2074,17 +2098,31 @@ namespace Oxide.Plugins
                     new Vector3(-1.1f, -0.8f, -0.5f), new Vector3(1.1f, -0.8f, -0.5f),
                     new Vector3(-1.1f, -0.8f, 1.0f), new Vector3(1.1f, -0.8f, 1.0f)
                 };
+                List<HumanNPC> existingDeck = new List<HumanNPC>();
+                foreach (HumanNPC nativeNpc in heli.GetComponentsInChildren<HumanNPC>(true))
+                {
+                    if (nativeNpc == null || nativeNpc.IsDestroyed || nativeNpc == record.Pilot || nativeNpc == record.Gunner)
+                        continue;
+                    if (nativeNpc.GetMounted() != null || !nativeNpc.HasParent()) continue;
+                    if (!existingDeck.Contains(nativeNpc)) existingDeck.Add(nativeNpc);
+                }
+
                 for (int i = 0; i < deckOffsets.Length; i++)
                 {
-                    Vector3 deckPosition = heli.transform.TransformPoint(deckOffsets[i]);
-                    HumanNPC bot = CreateAirScientist(state, target, deckPosition, 220f, false);
+                    HumanNPC bot = i < existingDeck.Count ? existingDeck[i] : null;
+                    if (bot == null)
+                    {
+                        Vector3 deckPosition = heli.transform.TransformPoint(deckOffsets[i]);
+                        bot = CreateAirScientist(state, target, deckPosition, 220f, false);
+                    }
                     if (bot == null) continue;
                     DisableAirNpcNavigation(bot, false);
                     bot.SetParent(heli);
                     bot.transform.localPosition = deckOffsets[i];
                     bot.transform.localRotation = Quaternion.identity;
-                    record.Crew.Add(bot);
-                    record.DeckCrew.Add(bot);
+                    if (!record.Crew.Contains(bot)) record.Crew.Add(bot);
+                    if (!record.DeckCrew.Contains(bot)) record.DeckCrew.Add(bot);
+                    if (!state.Squad.Contains(bot)) state.Squad.Add(bot);
                     record.Target = target;
                 }
 
