@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesSkills", "HyperX", "7.0.0-beta1")]
+    [Info("BerriesSkills", "HyperX", "7.0.0-beta2")]
     public class BerriesSkills : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -994,7 +994,10 @@ namespace Oxide.Plugins
             if (projectile == null || player == null || !player.userID.IsSteamId()) return;
 
             int ammoRank = GetSkill(player.userID, "ammo");
-            if (ammoRank <= 0 || UnityEngine.Random.Range(0, 100) >= ammoRank * 15) return;
+            int ammoSpecialistRank = GetSkill(player.userID, "ammo_saver") +
+                GetSkill(player.userID, "ammo_precision") + GetSkill(player.userID, "ammo_master");
+            float saveChance = Mathf.Min(70f, ammoRank * 15f + ammoSpecialistRank * 3f);
+            if (saveChance <= 0f || UnityEngine.Random.Range(0f, 100f) >= saveChance) return;
 
             // This hook runs before the shot is processed. Refund one round on the next tick.
             timer.Once(0f, () =>
@@ -1035,8 +1038,13 @@ namespace Oxide.Plugins
             if (task == null || player == null || !player.userID.IsSteamId()) return null;
 
             int craftRank = GetSkill(player.userID, "craft");
+            int craftSpecialistRank = GetSkill(player.userID, "craft_speed") +
+                GetSkill(player.userID, "craft_expert") + GetSkill(player.userID, "craft_master");
             int engineeringRank = GetTabRank(player.userID, 6);
-            float reduction = Mathf.Clamp(craftRank * 0.05f + engineeringRank * 0.0035f, 0f, 0.40f);
+            float reduction = Mathf.Clamp(
+                craftRank * 0.08f + craftSpecialistRank * 0.02f + engineeringRank * 0.0025f,
+                0f, 0.40f
+            );
             if (reduction > 0f) TryReduceCraftTime(task, reduction);
             return null;
         }
