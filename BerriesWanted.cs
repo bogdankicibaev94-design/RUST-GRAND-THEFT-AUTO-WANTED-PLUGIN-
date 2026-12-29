@@ -1906,8 +1906,8 @@ namespace Oxide.Plugins
         {
             if (state == null || target == null || !target.IsConnected ||
                 state.Stars < 5 || HasWantedAttackHeli(state) ||
-                GetTotalWantedEntityCount() + 3 >= MaxWantedEntities ||
-                state.Squad.Count + 3 >= MaxWantedEntitiesPerPlayer) return;
+                GetTotalWantedEntityCount() + 3 > MaxWantedEntities ||
+                state.Squad.Count + 3 > MaxWantedEntitiesPerPlayer) return;
 
             Vector3 spawn = GetAirSpawnPosition(target, 68f, UnityEngine.Random.Range(115f, 165f));
             Quaternion rotation = Quaternion.LookRotation(
@@ -2107,8 +2107,8 @@ namespace Oxide.Plugins
         {
             if (state == null || target == null || !target.IsConnected ||
                 state.Stars < 6 || HasWantedChinook(state) ||
-                GetTotalWantedEntityCount() + 9 >= MaxWantedEntities ||
-                state.Squad.Count + 9 >= MaxWantedEntitiesPerPlayer) return;
+                GetTotalWantedEntityCount() + 9 > MaxWantedEntities ||
+                state.Squad.Count + 9 > MaxWantedEntitiesPerPlayer) return;
 
             Vector3 spawn = GetAirSpawnPosition(target, 58f, UnityEngine.Random.Range(135f, 185f));
             Quaternion rotation = Quaternion.LookRotation(
