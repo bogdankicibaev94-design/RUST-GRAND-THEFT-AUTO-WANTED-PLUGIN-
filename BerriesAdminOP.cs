@@ -55,7 +55,7 @@ namespace Oxide.Plugins
  * 
  */
 
-    [Info("BerriesAdminOP", "HyperX", "27.5.0-beta1")]
+    [Info("BerriesAdminOP", "HyperX", "27.5.0-beta2")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
@@ -282,7 +282,7 @@ namespace Oxide.Plugins
             Vector3 position = p.transform.position + p.eyes.HeadForward() * 5f;
             position.y = TerrainMeta.HeightMap.GetHeight(position);
             object result = TryPasteFromPlayerVector3(p, position, p.eyes.rotation.eulerAngles.y * Mathf.Deg2Rad,
-                list[index], new string[] { "blockcollision", "3", "autoheight", "true", "stability", "true", "inventories", "false", "auth", "true" });
+                list[index], new string[] { "blockcollision", "3", "autoheight", "true", "stability", "true", "inventories", "true", "auth", "true" });
             if (result is string) SendReply(p, "<color=#ff6464>Не удалось установить: " + result.ToString() + "</color>");
             else SendReply(p, "<color=#8ee6a5>Запрос на установку отправлен.</color>");
         }
