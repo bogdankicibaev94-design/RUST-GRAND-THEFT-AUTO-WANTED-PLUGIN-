@@ -784,7 +784,7 @@ namespace Oxide.Plugins
 
                 if (player.metabolism != null)
                 {
-                    int radRank = GetSkill(player.userID, "rad") + GetTabRank(player.userID, 4) / 8;
+                    int radRank = GetSkill(player.userID, "rad") + GetTabRank(player.userID, 2) / 8 + GetTabRank(player.userID, 4) / 8;
                     if (radRank > 0)
                     {
                         player.metabolism.radiation_poison.value = Mathf.Max(
@@ -792,7 +792,7 @@ namespace Oxide.Plugins
                         );
                     }
 
-                    int regenRank = GetSkill(player.userID, "regen") + GetTabRank(player.userID, 4) / 8;
+                    int regenRank = GetSkill(player.userID, "regen") + GetTabRank(player.userID, 2) / 8 + GetTabRank(player.userID, 4) / 8;
                     if (regenRank > 0)
                     {
                         player.metabolism.calories.value = Mathf.Min(500f, player.metabolism.calories.value + regenRank * 1.5f);
