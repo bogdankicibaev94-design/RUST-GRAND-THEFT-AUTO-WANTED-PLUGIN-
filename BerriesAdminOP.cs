@@ -303,7 +303,7 @@ namespace Oxide.Plugins
         {
             return new[] {
                 "РАКЕТНЫЙ ДОЖДЬ", "ДОЖДЬ ИЗ HV-РАКЕТ", "ЗАЖИГАТЕЛЬНЫЙ ДОЖДЬ", "ДОЖДЬ ИЗ C4",
-                "ГРАНАТНЫЙ ДОЖДЬ F1", "БОМБАРДИРОВКА ЗАЖИГАТЕЛЯМИ", "ПАДАЮЩИЕ НЕФТЕБОЧКИ",
+                "ГРАНАТНЫЙ ДОЖДЬ F1", "БОМБАРДИРОВКА ЗАЖИГАТЕЛЯМИ", "РАЗБРОС НЕФТЕБОЧЕК",
                 "МИННОЕ ПОЛЕ", "ПОЛЕ КАПКАНОВ", "ВЗРЫВЫ ПО КРУГУ", "МЕГА-ВЗРЫВЫ",
                 "ДЫМОВАЯ ЗАВЕСА", "ФЕЙЕРВЕРКОВЫЙ ШТОРМ", "СНЕЖНЫЙ БУРАН", "ВЗОРВАТЬ МАШИНЫ РЯДОМ",
                 "ОГНЕННОЕ КОЛЬЦО", "МИННАЯ СЕТКА", "КАПКАНЫ ПО КРУГУ", "ДЫМОВОЙ ПЕРИМЕТР",
@@ -540,7 +540,7 @@ namespace Oxide.Plugins
                 var source = net as LootContainer;
                 if (source == null || source.IsDestroyed) continue;
                 if (Vector3.Distance(source.transform.position, p.transform.position) > radius) continue;
-                if (sourceCount >= 60) break;
+                if (sourceCount >= Mathf.Clamp(ac.Count, 1, 60)) break;
 
                 try
                 {
