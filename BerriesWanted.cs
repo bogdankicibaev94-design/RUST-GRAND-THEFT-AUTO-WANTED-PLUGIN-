@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta12")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta13")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -34,6 +34,8 @@ namespace Oxide.Plugins
         private readonly HashSet<string> _wantedNpcLeftSpawn = new HashSet<string>();
         private readonly Dictionary<string, float> _wantedNpcSpawnTimes = new Dictionary<string, float>();
         private readonly Dictionary<string, float> _wantedNpcLastMoveTimes = new Dictionary<string, float>();
+        private readonly Dictionary<string, float> _wantedNpcLastWakeTimes = new Dictionary<string, float>();
+        private readonly Dictionary<string, int> _wantedNpcWakeAttempts = new Dictionary<string, int>();
         private readonly HashSet<string> _scriptedVehicleCleanupIds = new HashSet<string>();
         private readonly HashSet<ulong> _wantedNpcUserIds = new HashSet<ulong>();
         private readonly HashSet<string> _allowedWantedLootWeapons = new HashSet<string> { "pistol.eoka", "pistol.revolver", "shotgun.waterpipe", "bow.hunting", "crossbow", "knife.bone", "machete", "salvaged.sword" };
@@ -345,7 +347,8 @@ namespace Oxide.Plugins
                             if (actualDriver != null) cv.Driver = actualDriver;
                         }
 
-                        bool driverStays = HasVerifiedVehicleDriver(cv) && UnityEngine.Random.Range(0f, 1f) >= 0.60f;
+                        // 60% of arrivals leave with the verified driver still behind the wheel and return to the nearest RT.
+                        bool driverStays = HasVerifiedVehicleDriver(cv) && UnityEngine.Random.Range(0f, 1f) < 0.60f;
                         cv.DriverStays = driverStays;
                         Puts($"[BerriesWanted v39.1][DRIVER_DECISION] stays={driverStays} mounted={(cv.Driver != null && cv.Driver.GetMounted() != null)} id={(cv.Driver == null || cv.Driver.net == null ? "none" : cv.Driver.net.ID.ToString())}");
 
@@ -902,6 +905,8 @@ namespace Oxide.Plugins
             _wantedNpcLeftSpawn.Remove(key);
             _wantedNpcSpawnTimes.Remove(key);
             _wantedNpcLastMoveTimes.Remove(key);
+            _wantedNpcLastWakeTimes.Remove(key);
+            _wantedNpcWakeAttempts.Remove(key);
         }
         private void SetWantedTargetMemory(HumanNPC bot, BasePlayer target)
         {
@@ -909,7 +914,7 @@ namespace Oxide.Plugins
             var memory = bot.Brain == null || bot.Brain.Events == null ? null : bot.Brain.Events.Memory;
             if (memory != null) memory.Entity.Set(target, 0);
         }
-        private void ActivateWantedNpcNavigation(HumanNPC bot, BasePlayer target, string stage)
+        private void ActivateWantedNpcNavigation(HumanNPC bot, BasePlayer target, string stage, int retry = 0)
         {
             if (bot == null || bot.IsDestroyed || bot.IsDead()) return;
             if (bot.HasParent() || bot.GetMounted() != null)
@@ -917,6 +922,16 @@ namespace Oxide.Plugins
                 Puts($"[BerriesWanted v39.1][NPC_AI_WAKE_DEFERRED] id={(bot.net == null ? "?" : bot.net.ID.ToString())}; native vehicle parenting is still active.");
                 return;
             }
+
+            // A mounted NPC may retain kinematic physics after the native dismount completes.
+            var body = bot.GetComponent<Rigidbody>();
+            if (body != null)
+            {
+                body.isKinematic = false;
+                body.useGravity = true;
+                body.WakeUp();
+            }
+
             var brain = bot.Brain;
             var nav = brain != null ? brain.Navigator : null;
             if (nav == null) nav = bot.GetComponent<BaseNavigator>();
@@ -927,19 +942,24 @@ namespace Oxide.Plugins
                 brain.AllowedToSleep = false;
                 brain.sleeping = false;
             }
+
+            bool unityAgentFound = SetUnityNavMeshAgentEnabled(bot, true);
             if (nav != null)
             {
                 nav.enabled = true;
                 nav.CanUseNavMesh = true;
-                var agent = nav.Agent;
-                if (agent != null) agent.enabled = true;
+                var rustAgent = nav.Agent;
+                if (rustAgent != null) rustAgent.enabled = true;
+
                 // Default home-roam limits can pull a dismounted crew member back toward its spawn point.
                 nav.MaxRoamDistanceFromHome = 2500f;
                 nav.BestMovementPointMaxDistance = 2500f;
                 nav.BestRoamPointMaxDistance = 2500f;
+
                 if (target != null && target.IsConnected)
                     nav.SetDestination(target.transform.position, BaseNavigator.NavigationSpeed.Fast);
             }
+
             SetWantedTargetMemory(bot, target);
             bot.SendNetworkUpdateImmediate();
             if (bot.net != null)
@@ -947,18 +967,45 @@ namespace Oxide.Plugins
                 string key = bot.net.ID.ToString();
                 _wantedNpcLastPositions[key] = bot.transform.position;
                 _wantedNpcLastMoveTimes[key] = Time.realtimeSinceStartup;
+                _wantedNpcLastWakeTimes[key] = Time.realtimeSinceStartup;
             }
-            Puts($"[BerriesWanted v39.1][NPC_AI_WAKE] stage={stage} id={(bot.net == null ? "?" : bot.net.ID.ToString())} target={(target == null || target.net == null ? "none" : target.net.ID.ToString())} nav={(nav == null ? "null" : nav.enabled.ToString())} roamLimit={(nav == null ? "null" : nav.MaxRoamDistanceFromHome.ToString("0"))}.");
+
+            Puts($"[BerriesWanted v39.1][NPC_AI_WAKE] stage={stage} id={(bot.net == null ? "?" : bot.net.ID.ToString())} target={(target == null || target.net == null ? "none" : target.net.ID.ToString())} nav={(nav == null ? "null" : nav.enabled.ToString())} roamLimit={(nav == null ? "null" : nav.MaxRoamDistanceFromHome.ToString("0"))} unityAgentFound={unityAgentFound} {GetUnityNavMeshAgentState(bot)}.");
+
+            // Re-issue the target once the two navigation components have both completed their enable cycle.
+            if (retry < 2)
+                timer.Once(0.35f, () =>
+                {
+                    if (bot == null || bot.IsDestroyed || bot.IsDead() || bot.HasParent() || bot.GetMounted() != null) return;
+                    var currentBrain = bot.Brain;
+                    var currentNav = currentBrain != null ? currentBrain.Navigator : bot.GetComponent<BaseNavigator>();
+                    if (currentNav != null && target != null && target.IsConnected)
+                    {
+                        currentNav.SetDestination(target.transform.position, BaseNavigator.NavigationSpeed.Fast);
+                        SetWantedTargetMemory(bot, target);
+                        bot.SendNetworkUpdateImmediate();
+                    }
+                });
         }
 
         private void RestoreCrewBrainAndNavigation(ChaseVeh cv, HumanNPC bot, BasePlayer target, string stage)
         {
             if (bot == null || bot.IsDestroyed || bot.IsDead()) return;
             Vector3 referencePosition = bot.transform.position;
-            ActivateWantedNpcNavigation(bot, target, stage);
+
+            var body = bot.GetComponent<Rigidbody>();
+            if (body != null)
+            {
+                body.isKinematic = false;
+                body.useGravity = true;
+                body.WakeUp();
+            }
+
+            ActivateWantedNpcNavigation(bot, target, stage, 0);
             if (cv != null) cv.PendingDismounts.Remove(bot);
             LogCrewNavigation(bot, stage, referencePosition);
             timer.Once(0.75f, () => LogCrewNavigation(bot, "AFTER_0.75S", referencePosition));
+            timer.Once(1.25f, () => ActivateWantedNpcNavigation(bot, target, stage + "_RETRY", 1));
         }
 
         private void LogCrewNavigation(HumanNPC bot, string stage, Vector3 referencePosition)
@@ -969,10 +1016,10 @@ namespace Oxide.Plugins
             var nav = brain != null ? brain.Navigator : bot.GetComponent<BaseNavigator>();
             var agent = nav == null ? null : nav.Agent;
             // RustNavMeshAgent is not Unity NavMeshAgent; only inspect members shared by the Rust component.
-            string agentState = agent == null ? "agent=null" : $"agentEnabled={agent.enabled}";
+            string agentState = agent == null ? "rustAgent=null" : $"rustAgentEnabled={agent.enabled}";
             float displacement = Vector3.Distance(referencePosition, bot.transform.position);
 
-            Puts($"[BerriesWanted v39.1][NAV_{stage}] id={(bot.net == null ? "?" : bot.net.ID.ToString())} npc={bot.ShortPrefabName} pos={bot.transform.position} deltaFromDismount={displacement:0.0} mounted={bot.GetMounted() != null} brain={(brain == null ? "null" : brain.enabled.ToString())} nav={(nav == null ? "null" : nav.enabled.ToString())} canUseNavMesh={(nav == null ? "null" : nav.CanUseNavMesh.ToString())} {agentState}");
+            Puts($"[BerriesWanted v39.1][NAV_{stage}] id={(bot.net == null ? "?" : bot.net.ID.ToString())} npc={bot.ShortPrefabName} pos={bot.transform.position} deltaFromDismount={displacement:0.0} mounted={bot.GetMounted() != null} parented={bot.HasParent()} brain={(brain == null ? "null" : brain.enabled.ToString())} nav={(nav == null ? "null" : nav.enabled.ToString())} canUseNavMesh={(nav == null ? "null" : nav.CanUseNavMesh.ToString())} {agentState} {GetUnityNavMeshAgentState(bot)}");
         }
 
         private void TrackWantedNpcPositions()
@@ -1015,7 +1062,7 @@ namespace Oxide.Plugins
                     Vector3 previousPosition;
                     float jumpDistance = _wantedNpcLastPositions.TryGetValue(npcKey, out previousPosition)
                         ? Vector3.Distance(previousPosition, npcPosition) : 0f;
-                    if (jumpDistance >= 2.5f) _wantedNpcLastMoveTimes[npcKey] = now;
+                    if (jumpDistance >= 1.0f) _wantedNpcLastMoveTimes[npcKey] = now;
                     if (jumpDistance >= 25f)
                         Puts($"[BerriesWanted v39.1][NPC_POSITION_JUMP] id={npcKey} npc={npc.ShortPrefabName} from={previousPosition} to={npcPosition} distance={jumpDistance:0.0}");
                     _wantedNpcLastPositions[npcKey] = npcPosition;
@@ -1044,8 +1091,26 @@ namespace Oxide.Plugins
                     }
 
                     float targetDistance = target == null ? 0f : GetHorizontalDistance(npcPosition, target.transform.position);
+                    float idleSeconds = now - _wantedNpcLastMoveTimes[npcKey];
+                    if (target != null && targetDistance >= NpcIdleDistanceFromTarget &&
+                        now - _wantedNpcSpawnTimes[npcKey] >= NpcSpawnGraceSeconds &&
+                        idleSeconds >= 7f && idleSeconds < NpcIdleCleanupSeconds)
+                    {
+                        float lastWake;
+                        int wakeAttempts;
+                        _wantedNpcLastWakeTimes.TryGetValue(npcKey, out lastWake);
+                        _wantedNpcWakeAttempts.TryGetValue(npcKey, out wakeAttempts);
+                        if (wakeAttempts < 4 && now - lastWake >= 6f)
+                        {
+                            _wantedNpcWakeTimes[npcKey] = now;
+                            _wantedNpcWakeAttempts[npcKey] = wakeAttempts + 1;
+                            Puts($"[BerriesWanted v39.1][NPC_IDLE_RECOVERY] id={npcKey} npc={npc.ShortPrefabName} idle={idleSeconds:0.0}s targetDistance={targetDistance:0.0}m attempt={wakeAttempts + 1}/4; reactivating physics and both navigation agents.");
+                            ActivateWantedNpcNavigation(npc, target, "IDLE_RECOVERY", 0);
+                        }
+                    }
+
                     if (target != null && now - _wantedNpcSpawnTimes[npcKey] >= NpcSpawnGraceSeconds &&
-                        now - _wantedNpcLastMoveTimes[npcKey] >= NpcIdleCleanupSeconds &&
+                        idleSeconds >= NpcIdleCleanupSeconds &&
                         targetDistance >= NpcIdleDistanceFromTarget)
                     {
                         Puts($"[BerriesWanted v39.1][NPC_IDLE_CLEANUP] id={npcKey} npc={npc.ShortPrefabName} idle={now - _wantedNpcLastMoveTimes[npcKey]:0.0}s targetDistance={targetDistance:0.0}m; inactive distant scientist removed.");
@@ -1447,6 +1512,11 @@ namespace Oxide.Plugins
             else if (prefabName.Contains("oilrig")) division = "NAVAL";
 
             timer.Once(0.75f, () => ApplyScientistLoadout(npc, division, preset, 0));
+            if (tier >= 3)
+            {
+                int attachmentRoll = UnityEngine.Random.Range(0, 100);
+                timer.Once(1.0f, () => ApplyWantedWeaponMods(npc, tier, attachmentRoll, 0));
+            }
         }
 
         private void ApplyScientistLoadout(HumanNPC npc, string division, int preset, int retry)
@@ -1503,6 +1573,85 @@ namespace Oxide.Plugins
 
             npc.SendNetworkUpdateImmediate();
             Puts($"[BerriesWanted][LOADOUT_APPLIED] division={division} preset={preset + 1}/5 npc={npc.ShortPrefabName}.");
+        }
+
+        private void ApplyWantedWeaponMods(HumanNPC npc, int tier, int roll, int retry)
+        {
+            if (npc == null || npc.IsDestroyed || npc.IsDead() || tier < 3) return;
+            if (npc.inventory == null || npc.inventory.containerBelt == null)
+            {
+                if (retry < 6) timer.Once(0.35f, () => ApplyWantedWeaponMods(npc, tier, roll, retry + 1));
+                else Puts($"[BerriesWanted][WEAPON_MODS_SKIPPED] tier={tier}; belt inventory did not initialize.");
+                return;
+            }
+
+            Item weaponItem = null;
+            foreach (Item candidate in npc.inventory.containerBelt.itemList)
+            {
+                if (candidate == null || candidate.info == null || candidate.info.category != ItemCategory.Weapon) continue;
+                if (candidate.GetHeldEntity() is BaseProjectile)
+                {
+                    weaponItem = candidate;
+                    break;
+                }
+            }
+
+            if (weaponItem == null)
+            {
+                if (retry < 6) timer.Once(0.35f, () => ApplyWantedWeaponMods(npc, tier, roll, retry + 1));
+                else Puts($"[BerriesWanted][WEAPON_MODS_SKIPPED] tier={tier}; no projectile weapon found in scientist belt.");
+                return;
+            }
+
+            if (weaponItem.contents == null)
+            {
+                if (retry < 4) timer.Once(0.35f, () => ApplyWantedWeaponMods(npc, tier, roll, retry + 1));
+                else Puts($"[BerriesWanted][WEAPON_MODS_SKIPPED] tier={tier}; weapon={weaponItem.info.shortname} has no attachment container.");
+                return;
+            }
+
+            int applied = 0;
+            AddWantedWeaponMod(weaponItem, "weapon.mod.holosight", ref applied);
+            AddWantedWeaponMod(weaponItem, "weapon.mod.lasersight", ref applied);
+
+            // Some officers get a suppressor; the rest receive a different practical muzzle/light attachment.
+            if (tier == 3)
+            {
+                if (roll < 35) AddWantedWeaponMod(weaponItem, "weapon.mod.silencer", ref applied);
+                else if (roll < 68) AddWantedWeaponMod(weaponItem, "weapon.mod.flashlight", ref applied);
+                else AddWantedWeaponMod(weaponItem, "weapon.mod.muzzlebrake", ref applied);
+            }
+            else
+            {
+                if (roll < 60) AddWantedWeaponMod(weaponItem, "weapon.mod.silencer", ref applied);
+                else if (roll < 82) AddWantedWeaponMod(weaponItem, "weapon.mod.flashlight", ref applied);
+                else AddWantedWeaponMod(weaponItem, "weapon.mod.muzzlebrake", ref applied);
+            }
+
+            if (applied > 0)
+            {
+                weaponItem.MarkDirty();
+                npc.SendNetworkUpdateImmediate();
+            }
+            Puts($"[BerriesWanted][WEAPON_MODS_APPLIED] tier={tier} weapon={weaponItem.info.shortname} added={applied}; division={(tier == 3 ? "ENHANCED_POLICE" : "SPECIAL_UNIT")}.");
+        }
+
+        private void AddWantedWeaponMod(Item weaponItem, string shortname, ref int applied)
+        {
+            if (weaponItem == null || weaponItem.contents == null || string.IsNullOrEmpty(shortname)) return;
+            foreach (Item existing in weaponItem.contents.itemList)
+                if (existing != null && existing.info != null && existing.info.shortname == shortname)
+                    return;
+
+            Item attachment = ItemManager.CreateByName(shortname, 1);
+            if (attachment == null) return;
+            if (attachment.MoveToContainer(weaponItem.contents))
+            {
+                applied++;
+                return;
+            }
+
+            attachment.Remove();
         }
 
         private void AddScientistWear(HumanNPC npc, string shortname, ulong skinId)
@@ -1572,6 +1721,43 @@ namespace Oxide.Plugins
             return result;
         }
 
+        private bool SetUnityNavMeshAgentEnabled(HumanNPC bot, bool enabled)
+        {
+            if (bot == null || bot.IsDestroyed) return false;
+            bool found = false;
+            Component[] components = bot.GetComponentsInChildren<Component>(true);
+            foreach (Component component in components)
+            {
+                if (component == null || component.GetType().FullName != "UnityEngine.AI.NavMeshAgent") continue;
+                Behaviour unityAgent = component as Behaviour;
+                if (unityAgent == null) continue;
+                unityAgent.enabled = enabled;
+                found = true;
+            }
+            return found;
+        }
+
+        private string GetUnityNavMeshAgentState(HumanNPC bot)
+        {
+            if (bot == null || bot.IsDestroyed) return "unityNav=missing";
+            Component[] components = bot.GetComponentsInChildren<Component>(true);
+            foreach (Component component in components)
+            {
+                if (component == null || component.GetType().FullName != "UnityEngine.AI.NavMeshAgent") continue;
+                Behaviour unityAgent = component as Behaviour;
+                if (unityAgent == null) continue;
+                var onMeshProperty = component.GetType().GetProperty("isOnNavMesh");
+                string onMesh = "unknown";
+                if (onMeshProperty != null)
+                {
+                    try { onMesh = Convert.ToString(onMeshProperty.GetValue(component, null)); }
+                    catch { onMesh = "read-error"; }
+                }
+                return "unityNavEnabled=" + unityAgent.enabled + " onMesh=" + onMesh;
+            }
+            return "unityNav=missing";
+        }
+
         private void FinishCrewMount(ChaseVeh cv, WantedState state, BaseVehicle veh, BaseMountable mount, HumanNPC bot, bool isDriverSeat, int retry)
         {
             if (cv == null) return;
@@ -1593,6 +1779,9 @@ namespace Oxide.Plugins
                 if (nav != null)
                 {
                     nav.CanUseNavMesh = false;
+                    var rustAgent = nav.Agent;
+                    if (rustAgent != null) rustAgent.enabled = false;
+                    SetUnityNavMeshAgentEnabled(bot, false);
                     nav.enabled = false;
                 }
                 if (bot.Brain != null) bot.Brain.enabled = false;
@@ -1767,6 +1956,8 @@ namespace Oxide.Plugins
                     if (bot == null) continue;
 
                     bot.Spawn();
+                    // Disable vanilla stuck recovery: it can warp mounted/dismounted crew back to prefab spawn.
+                    bot.CancelInvoke("CheckStuck");
                     RegisterWantedNpc(bot);
                     s.Squad.Add(bot); // Pending mounting bots count toward the global 200-entity limit.
                     float hp = tier == 6 ? 300f : (tier == 4 ? 150f : 120f);
@@ -1799,6 +1990,8 @@ namespace Oxide.Plugins
             var npc = GameManager.server.CreateEntity(prefab, spawnPosition, roadRotation) as HumanNPC;
             if (npc == null) return;
             npc.Spawn();
+            // The plugin owns navigation for wanted scientists; vanilla CheckStuck can teleport them to spawn.
+            npc.CancelInvoke("CheckStuck");
             RegisterWantedNpc(npc);
             npc.InitializeHealth(hp, hp);
             DressSci(npc, tier, isDriver);
