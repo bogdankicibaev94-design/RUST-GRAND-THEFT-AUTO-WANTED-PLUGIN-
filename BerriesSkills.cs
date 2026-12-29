@@ -27,15 +27,12 @@ namespace Oxide.Plugins
         private readonly Dictionary<ulong, float> _mountXpCooldown = new Dictionary<ulong, float>();
         private readonly HashSet<ulong> _openUi = new HashSet<ulong>();
         private readonly Dictionary<string, string> _workshopPreviewUrls = new Dictionary<string, string>();
-        private readonly HashSet<ulong> _openUi = new HashSet<ulong>();
-        private readonly Dictionary<string, string> _workshopPreviewUrls = new Dictionary<string, string>();
         private readonly List<SkillNode> _tree = BuildSkillTree();
 
         private class PlayerData
         {
             public int Level = 1;
             public int Points = 15;
-            public int TreeVersion = 0;
             public int TreeVersion = 0;
             public float Xp = 0f;
             public Dictionary<string, int> Skills = new Dictionary<string, int>();
@@ -555,6 +552,7 @@ namespace Oxide.Plugins
         private void CmdST(BasePlayer player, string command, string[] args)
         {
             if (player == null) return;
+            _openUi.Add(player.userID);
             PlayFx(player, "assets/bundled/prefabs/fx/notice/loot.drag.grab.fx.prefab");
             DrawUI(player, true);
         }
@@ -574,6 +572,7 @@ namespace Oxide.Plugins
         {
             BasePlayer player = arg.Player();
             if (player == null) return;
+            _openUi.Remove(player.userID);
             PlayFx(player, "assets/bundled/prefabs/fx/notice/loot.drag.drop.fx.prefab");
             CuiHelper.DestroyUi(player, SkillUI);
         }
@@ -770,30 +769,33 @@ namespace Oxide.Plugins
                 RectTransform = { AnchorMin = "0.025 0.785", AnchorMax = "0.975 0.82" }
             }, SkillUI + "_Main");
 
-            // Draw connecting paths first so the cards sit above the lines.
+            // Workbench-style elbow connectors: each parent creates a shared branch to its children.
             for (int i = 0; i < nodes.Count; i++)
             {
-                SkillNode node = nodes[i];
-                if (string.IsNullOrEmpty(node.ParentId)) continue;
-
-                SkillNode parent = nodes.Find(x => x.Id == node.ParentId);
-                if (parent == null) continue;
-
-                bool unlocked = IsUnlocked(player.userID, node);
-                float centerX = node.X + CardWidth * 0.5f;
-                float lineBottom = node.Y + CardHeight;
-                float lineTop = parent.Y;
-                if (lineTop <= lineBottom) continue;
-
-                ui.Add(new CuiPanel
+                SkillNode parent = nodes[i];
+                List<SkillNode> children = nodes.FindAll(x => x.ParentId == parent.Id);
+                if (children.Count == 0) continue;
+                bool branchUnlocked = GetSkill(player.userID, parent.Id) >= parent.Max;
+                float parentX = parent.X + CardWidth * 0.5f;
+                float parentBottom = parent.Y;
+                float childTop = children[0].Y + CardHeight;
+                float trunkY = (parentBottom + childTop) * 0.5f;
+                float childMin = float.MaxValue;
+                float childMax = float.MinValue;
+                for (int c = 0; c < children.Count; c++)
                 {
-                    Image = { Color = unlocked ? "0.82 0.045 0.11 0.92" : "0.20 0.21 0.25 0.90", FadeIn = fade },
-                    RectTransform =
-                    {
-                        AnchorMin = (centerX - 0.0025f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + lineBottom.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
-                        AnchorMax = (centerX + 0.0025f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + lineTop.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)
-                    }
-                }, SkillUI + "_Main");
+                    float childX = children[c].X + CardWidth * 0.5f;
+                    childMin = Mathf.Min(childMin, childX);
+                    childMax = Mathf.Max(childMax, childX);
+                }
+                AddTreeLine(ui, parentX, parentBottom, parentX, trunkY, branchUnlocked, fade);
+                if (children.Count > 1)
+                    AddTreeLine(ui, childMin, trunkY, childMax, trunkY, branchUnlocked, fade);
+                for (int c = 0; c < children.Count; c++)
+                {
+                    float childX = children[c].X + CardWidth * 0.5f;
+                    AddTreeLine(ui, childX, trunkY, childX, childTop, branchUnlocked, fade);
+                }
             }
 
             foreach (SkillNode node in nodes)
@@ -824,18 +826,34 @@ namespace Oxide.Plugins
                     RectTransform = { AnchorMin = "0 0", AnchorMax = "0.018 1" }
                 }, cardId);
 
-                ItemDefinition itemDef = ItemManager.FindItemDefinition(node.ItemIcon);
-                if (itemDef != null)
+                string workshopUrl;
+                if (!string.IsNullOrEmpty(node.WorkshopId) && _workshopPreviewUrls.TryGetValue(node.WorkshopId, out workshopUrl))
                 {
                     ui.Add(new CuiElement
                     {
                         Parent = cardId,
                         Components =
                         {
-                            new CuiImageComponent { ItemId = itemDef.itemid, Color = unlocked ? "1 1 1 1" : "0.42 0.43 0.48 0.8" },
-                            new CuiRectTransformComponent { AnchorMin = "0.035 0.42", AnchorMax = "0.22 0.88" }
+                            new CuiRawImageComponent { Url = workshopUrl, Color = unlocked ? "1 1 1 1" : "0.42 0.43 0.48 0.8" },
+                            new CuiRectTransformComponent { AnchorMin = "0.025 0.34", AnchorMax = "0.225 0.92" }
                         }
                     });
+                }
+                else
+                {
+                    ItemDefinition itemDef = ItemManager.FindItemDefinition(node.ItemIcon);
+                    if (itemDef != null)
+                    {
+                        ui.Add(new CuiElement
+                        {
+                            Parent = cardId,
+                            Components =
+                            {
+                                new CuiImageComponent { ItemId = itemDef.itemid, Color = unlocked ? "1 1 1 1" : "0.42 0.43 0.48 0.8" },
+                                new CuiRectTransformComponent { AnchorMin = "0.025 0.34", AnchorMax = "0.225 0.92" }
+                            }
+                        });
+                    }
                 }
 
                 ui.Add(new CuiLabel
@@ -872,11 +890,75 @@ namespace Oxide.Plugins
 
             ui.Add(new CuiLabel
             {
-                Text = { Text = "Каждая ветка открывается по цепочке: предыдущий узел нужно прокачать до 3/3. Сброс возвращает все вложенные очки.", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.56 0.59 0.65 1" },
+                Text = { Text = "Схема как у верстака: 1 → 2 → 4 → 6 → 7 навыков. Следующие уровни ветки открываются после изучения родительского навыка.", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.56 0.59 0.65 1" },
                 RectTransform = { AnchorMin = "0.025 0.035", AnchorMax = "0.975 0.09" }
             }, SkillUI + "_Main");
 
             CuiHelper.AddUi(player, ui);
+        }
+
+        private void AddTreeLine(CuiElementContainer ui, float x1, float y1, float x2, float y2, bool active, float fade)
+        {
+            const float thickness = 0.0045f;
+            float minX = Mathf.Min(x1, x2), maxX = Mathf.Max(x1, x2);
+            float minY = Mathf.Min(y1, y2), maxY = Mathf.Max(y1, y2);
+            if (Mathf.Abs(x2 - x1) < 0.0001f) { minX -= thickness * 0.5f; maxX += thickness * 0.5f; }
+            else { minY -= thickness * 0.5f; maxY += thickness * 0.5f; }
+            ui.Add(new CuiPanel
+            {
+                Image = { Color = active ? "0.86 0.045 0.12 0.95" : "0.22 0.23 0.27 0.95", FadeIn = fade },
+                RectTransform =
+                {
+                    AnchorMin = minX.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + minY.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
+                    AnchorMax = maxX.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + maxY.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)
+                }
+            }, SkillUI + "_Main");
+        }
+
+        private void LoadWorkshopPreviews()
+        {
+            string[] ids = { "2985352193", "3002647452", "3002651544", "3455337974", "3455336904",
+                "3570766836", "3074330534", "2128372674", "2138199381", "2138201022",
+                "3781321088", "3781385374", "3827398739", "3785391497", "3781256295",
+                "3701621113", "3700315953", "3700191183", "3777360074", "3041048275" };
+            StringBuilder body = new StringBuilder();
+            body.Append("itemcount=").Append(ids.Length);
+            for (int i = 0; i < ids.Length; i++)
+                body.Append("&publishedfileids[").Append(i).Append("]=").Append(ids[i]);
+            webrequest.Enqueue("https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/",
+                body.ToString(), (code, response) =>
+                {
+                    if (code != 200 || string.IsNullOrEmpty(response))
+                    {
+                        PrintWarning("[BerriesSkills] Steam Workshop preview request failed; native item icons remain as fallback.");
+                        return;
+                    }
+                    try
+                    {
+                        JObject root = JObject.Parse(response);
+                        JToken responseToken = root["response"];
+                        JArray details = responseToken == null ? null : responseToken["publishedfiledetails"] as JArray;
+                        if (details == null) return;
+                        for (int i = 0; i < details.Count; i++)
+                        {
+                            JToken entry = details[i];
+                            string id = entry == null ? null : (string)entry["publishedfileid"];
+                            string url = entry == null ? null : (string)entry["preview_url"];
+                            int resultCode = entry == null ? 0 : (int?)entry["result"] ?? 0;
+                            if (resultCode == 1 && !string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(url) &&
+                                (url.StartsWith("https://", System.StringComparison.OrdinalIgnoreCase) ||
+                                 url.StartsWith("http://", System.StringComparison.OrdinalIgnoreCase)))
+                                _workshopPreviewUrls[id] = url;
+                        }
+                        Puts("[BerriesSkills] Steam Workshop previews loaded: " + _workshopPreviewUrls.Count + "/" + ids.Length + ".");
+                        foreach (BasePlayer player in BasePlayer.activePlayerList)
+                            if (player != null && _openUi.Contains(player.userID)) DrawUI(player, false);
+                    }
+                    catch (System.Exception ex)
+                    {
+                        PrintWarning("[BerriesSkills] Workshop preview response could not be parsed: " + ex.Message);
+                    }
+                }, this, RequestMethod.POST);
         }
 
         private void TickPassiveSkills()
