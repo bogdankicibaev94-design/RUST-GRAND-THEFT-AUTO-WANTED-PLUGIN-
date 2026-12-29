@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta9")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta10")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -803,8 +803,6 @@ namespace Oxide.Plugins
             int bestNode = -1;
             float bestCost = float.PositiveInfinity;
             string bestName = "ближайший доступный РТ";
-            Vector3 bestMonumentPosition = Vector3.zero;
-            float bestAccess = 0f;
             while (queue.Count > 0)
             {
                 RouteQueue item = queue.Min;
@@ -819,9 +817,7 @@ namespace Oxide.Plugins
                     {
                         bestCost = cost;
                         bestNode = item.Node;
-                        bestAccess = access;
                         bestName = destinationNames[item.Node];
-                        bestMonumentPosition = destinationPositions[item.Node];
                     }
                 }
                 List<int> links = _roadNodes[item.Node].Links;
@@ -847,18 +843,11 @@ namespace Oxide.Plugins
             }
             if (reverse.Count < 2 || cursor != start) return false;
             reverse.Reverse();
-            Vector3 towardMonument = bestMonumentPosition - _roadNodes[bestNode].Pos;
-            towardMonument.y = 0f;
-            if (towardMonument.sqrMagnitude > 1f)
-            {
-                towardMonument.Normalize();
-                float approachOffset = Mathf.Clamp(bestAccess * 0.4f, 14f, 30f);
-                Vector3 approach = GetGroundPos(bestMonumentPosition - towardMonument * approachOffset);
-                if (GetHorizontalDistance(reverse[reverse.Count - 1], approach) > 8f) reverse.Add(approach);
-            }
+            // The final waypoint stays on the connected road graph.
+            // Never append a free-position waypoint inside a monument or across open terrain.
             cv.Route = reverse;
             cv.RouteIndex = reverse.Count > 1 ? 1 : 0;
-            cv.RouteDestination = bestName + " (подъезд к территории)";
+            cv.RouteDestination = bestName + " (ближайший дорожный въезд)";
             return true;
         }
 
@@ -871,18 +860,21 @@ namespace Oxide.Plugins
                 return;
             }
 
-            var mounted = bot.GetMounted();
-            if (mounted != null)
+            BaseMountable mounted = bot.GetMounted();
+            bool stillParented = bot.HasParent();
+            if (mounted != null || stillParented)
             {
+                if (mounted != null && retry < 2)
+                    mounted.DismountPlayer(bot);
+
                 if (retry < 2)
                 {
-                    mounted.DismountPlayer(bot);
-                    timer.Once(0.15f, () => CompleteCrewDismount(cv, bot, target, retry + 1));
+                    timer.Once(0.20f, () => CompleteCrewDismount(cv, bot, target, retry + 1));
                     return;
                 }
 
-                Puts($"[BerriesWanted v39.1][DISMOUNT_RETRY] npc={bot.ShortPrefabName} id={(bot.net == null ? "?" : bot.net.ID.ToString())} mount={mounted.ShortPrefabName}; vehicle waits for native dismount before continuing its return route.");
-                timer.Once(1f, () => CompleteCrewDismount(cv, bot, target, 0));
+                Puts($"[BerriesWanted v39.1][DISMOUNT_WAIT_NATIVE_RELEASE] npc={bot.ShortPrefabName} id={(bot.net == null ? "?" : bot.net.ID.ToString())} mounted={mounted != null} parented={bot.HasParent()}; AI activation is postponed until native vehicle parenting is cleared.");
+                timer.Once(0.50f, () => CompleteCrewDismount(cv, bot, target, 0));
                 return;
             }
 
@@ -920,6 +912,11 @@ namespace Oxide.Plugins
         private void ActivateWantedNpcNavigation(HumanNPC bot, BasePlayer target, string stage)
         {
             if (bot == null || bot.IsDestroyed || bot.IsDead()) return;
+            if (bot.HasParent() || bot.GetMounted() != null)
+            {
+                Puts($"[BerriesWanted v39.1][NPC_AI_WAKE_DEFERRED] id={(bot.net == null ? "?" : bot.net.ID.ToString())}; native vehicle parenting is still active.");
+                return;
+            }
             var brain = bot.Brain;
             var nav = brain != null ? brain.Navigator : null;
             if (nav == null) nav = bot.GetComponent<BaseNavigator>();
@@ -937,9 +934,9 @@ namespace Oxide.Plugins
                 var agent = nav.Agent;
                 if (agent != null) agent.enabled = true;
                 // Default home-roam limits can pull a dismounted crew member back toward its spawn point.
-                nav.MaxRoamDistanceFromHome = 500f;
-                nav.BestMovementPointMaxDistance = 500f;
-                nav.BestRoamPointMaxDistance = 500f;
+                nav.MaxRoamDistanceFromHome = 2500f;
+                nav.BestMovementPointMaxDistance = 2500f;
+                nav.BestRoamPointMaxDistance = 2500f;
                 if (target != null && target.IsConnected)
                     nav.SetDestination(target.transform.position, BaseNavigator.NavigationSpeed.Fast);
             }
