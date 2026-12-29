@@ -1343,6 +1343,23 @@ namespace Oxide.Plugins
         }
 
         private float GetZoneMeters(int stars) { return 90f + stars * 35f; }
+        private bool HasNearbyWantedResponders(WantedState state, BasePlayer target, float radius)
+        {
+            if (state == null || target == null) return false;
+            Vector3 targetPos = target.transform.position;
+            float maxSqr = radius * radius;
+            foreach (BaseEntity entity in state.Squad)
+            {
+                if (entity == null || entity.IsDestroyed) continue;
+                HumanNPC npc = entity as HumanNPC;
+                if (npc != null && npc.IsDead()) continue;
+                Vector3 pos = entity.transform.position;
+                float dx = pos.x - targetPos.x;
+                float dz = pos.z - targetPos.z;
+                if ((dx * dx) + (dz * dz) <= maxSqr) return true;
+            }
+            return false;
+        }
         private void SetSearchZone(Vector3 pos, WantedState s)
         {
             if (s == null) return;
@@ -1596,7 +1613,7 @@ namespace Oxide.Plugins
                 if (s.Stars == 0) continue;
                 float now = Time.realtimeSinceStartup;
                 float escapeRadius = GetZoneMeters(s.Stars);
-                float dist = Vector3.Distance(new Vector3(p.transform.position.x, 0f, p.transform.position.z), new Vector3(s.SearchPos.x, 0f, s.SearchPos.z));
+                float dist = GetHorizontalDistance(p.transform.position, s.SearchPos);
                 bool inBase = p.GetBuildingPrivilege() != null && p.GetBuildingPrivilege().IsAuthed(p);
                 if (dist > escapeRadius || inBase)
                 {
@@ -1650,7 +1667,7 @@ namespace Oxide.Plugins
         }
 
         private void SetStars(BasePlayer p, int stars, string reason) { if (p == null || _disabled.Contains(p.userID)) return;
-            var s = GetSt(p.userID); s.Stars = Mathf.Clamp(stars, 1, 6); s.HideTimer = 0f; s.NextWave = Time.realtimeSinceStartup + WantedWaveInterval; s.NextUiUpdate = 0f; s.NextZoneUpdate = 0f;
+            var s = GetSt(p.userID); s.Stars = Mathf.Clamp(stars, 1, 6); s.TargetId = p.userID; s.HideTimer = 0f; s.NextWave = Time.realtimeSinceStartup + WantedWaveInterval; s.NextUiUpdate = 0f; s.NextZoneUpdate = 0f;
             SetSearchZone(p.transform.position, s);
             DrawStars(p, s.Stars, reason, 0f);
             SendReply(p, $"<color=#FF2A42>[РОЗЫСК {s.Stars}★]</color> {reason}!");
