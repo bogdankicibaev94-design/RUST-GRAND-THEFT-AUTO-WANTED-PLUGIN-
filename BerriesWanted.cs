@@ -4,7 +4,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta14")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta15")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1102,7 +1102,7 @@ namespace Oxide.Plugins
                         _wantedNpcWakeAttempts.TryGetValue(npcKey, out wakeAttempts);
                         if (wakeAttempts < 4 && now - lastWake >= 6f)
                         {
-                            _wantedNpcWakeTimes[npcKey] = now;
+                            _wantedNpcLastWakeTimes[npcKey] = now;
                             _wantedNpcWakeAttempts[npcKey] = wakeAttempts + 1;
                             Puts($"[BerriesWanted v39.1][NPC_IDLE_RECOVERY] id={npcKey} npc={npc.ShortPrefabName} idle={idleSeconds:0.0}s targetDistance={targetDistance:0.0}m attempt={wakeAttempts + 1}/4; reactivating physics and both navigation agents.");
                             ActivateWantedNpcNavigation(npc, target, "IDLE_RECOVERY", 0);
@@ -1517,8 +1517,207 @@ namespace Oxide.Plugins
         private void ScheduleWantedWeaponMods(HumanNPC npc, int tier)
         {
             if (npc == null || npc.IsDestroyed || npc.IsDead() || tier < 3) return;
+
+            if (tier >= 6)
+            {
+                int weaponRoll = UnityEngine.Random.Range(0, 3);
+                timer.Once(0.9f, () => ApplyHeavyScientistWeaponLoadout(npc, weaponRoll, 0));
+                return;
+            }
+
             int attachmentRoll = UnityEngine.Random.Range(0, 100);
             timer.Once(1.0f, () => ApplyWantedWeaponMods(npc, tier, attachmentRoll, 0));
+        }
+
+        // Heavy units are restricted to the three requested firearms only:
+        // Assault Rifle, M249 and the M4 (Benelli-style) shotgun.
+        private void ApplyHeavyScientistWeaponLoadout(HumanNPC npc, int weaponRoll, int retry)
+        {
+            if (npc == null || npc.IsDestroyed || npc.IsDead()) return;
+
+            if (npc.inventory == null || npc.inventory.containerBelt == null)
+            {
+                if (retry < 8)
+                    timer.Once(0.35f, () => ApplyHeavyScientistWeaponLoadout(npc, weaponRoll, retry + 1));
+                else
+                    Puts("[BerriesWanted][HEAVY_WEAPON_FAILED] Heavy scientist belt inventory did not initialize.");
+                return;
+            }
+
+            ItemContainer belt = npc.inventory.containerBelt;
+            ItemContainer main = npc.inventory.containerMain;
+            ItemContainer wear = npc.inventory.containerWear;
+            var containers = new ItemContainer[] { belt, main, wear };
+            var weaponItems = new List<Item>();
+            Item selectedWeapon = null;
+            int preferredSlot = -1;
+
+            for (int c = 0; c < containers.Length; c++)
+            {
+                ItemContainer container = containers[c];
+                if (container == null || container.itemList == null) continue;
+
+                foreach (Item candidate in container.itemList)
+                {
+                    if (candidate == null || candidate.info == null ||
+                        candidate.info.category != ItemCategory.Weapon) continue;
+
+                    weaponItems.Add(candidate);
+
+                    bool inBelt = candidate.parent == belt;
+                    string shortName = candidate.info.shortname ?? string.Empty;
+                    bool allowed = shortName == "rifle.ak" ||
+                                   shortName == "lmg.m249" ||
+                                   shortName == "shotgun.m4";
+
+                    if (inBelt && allowed && selectedWeapon == null)
+                        selectedWeapon = candidate;
+                    else if (inBelt && preferredSlot < 0)
+                        preferredSlot = candidate.position;
+                }
+            }
+
+            // If the prefab supplied an allowed weapon, keep it. Otherwise replace every
+            // weapon (including minigun, flamethrower and SPAS) with one allowed firearm.
+            Item createdWeapon = null;
+            if (selectedWeapon == null)
+            {
+                string[] allowedWeapons = { "rifle.ak", "lmg.m249", "shotgun.m4" };
+                for (int i = 0; i < allowedWeapons.Length && createdWeapon == null; i++)
+                {
+                    string candidateName = allowedWeapons[(weaponRoll + i) % allowedWeapons.Length];
+                    createdWeapon = ItemManager.CreateByName(candidateName, 1);
+                }
+
+                if (createdWeapon == null)
+                {
+                    Puts("[BerriesWanted][HEAVY_WEAPON_FAILED] Could not create rifle.ak, lmg.m249 or shotgun.m4.");
+                    return;
+                }
+            }
+
+            foreach (Item oldWeapon in weaponItems)
+            {
+                if (oldWeapon == null || oldWeapon == selectedWeapon) continue;
+                oldWeapon.Remove();
+            }
+
+            if (selectedWeapon == null)
+            {
+                bool moved = preferredSlot >= 0
+                    ? createdWeapon.MoveToContainer(belt, preferredSlot)
+                    : createdWeapon.MoveToContainer(belt);
+
+                if (!moved) moved = createdWeapon.MoveToContainer(belt);
+                if (!moved)
+                {
+                    createdWeapon.Remove();
+                    Puts("[BerriesWanted][HEAVY_WEAPON_FAILED] No free belt slot for the allowed heavy weapon.");
+                    return;
+                }
+
+                selectedWeapon = createdWeapon;
+            }
+
+            string weaponName = selectedWeapon.info == null ? string.Empty : selectedWeapon.info.shortname;
+            string ammoName = weaponName == "shotgun.m4" ? "ammo.shotgun" : "ammo.rifle";
+            int desiredAmmo = weaponName == "shotgun.m4" ? 64 : 128;
+            bool hasReserveAmmo = false;
+
+            if (main != null && main.itemList != null)
+            {
+                foreach (Item item in main.itemList)
+                {
+                    if (item != null && item.info != null &&
+                        item.info.shortname == ammoName && item.amount >= desiredAmmo)
+                    {
+                        hasReserveAmmo = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!hasReserveAmmo && main != null)
+            {
+                Item ammo = ItemManager.CreateByName(ammoName, desiredAmmo);
+                if (ammo != null && !ammo.MoveToContainer(main))
+                    ammo.Remove();
+            }
+
+            npc.UpdateActiveItem(selectedWeapon.uid);
+            npc.SendNetworkUpdateImmediate();
+
+            Puts($"[BerriesWanted][HEAVY_WEAPON_LOCKED] weapon={weaponName}; allowed=rifle.ak,lmg.m249,shotgun.m4; removedBanned={weaponItems.Count - (selectedWeapon == null ? 0 : 1)}.");
+            timer.Once(0.35f, () => ApplyHeavyScientistWeaponAttachments(npc, selectedWeapon, retry));
+        }
+
+        private void ApplyHeavyScientistWeaponAttachments(HumanNPC npc, Item weaponItem, int retry)
+        {
+            if (npc == null || npc.IsDestroyed || npc.IsDead() ||
+                weaponItem == null || weaponItem.IsRemoved()) return;
+
+            if (weaponItem.contents == null)
+            {
+                if (retry < 5)
+                    timer.Once(0.35f, () => ApplyHeavyScientistWeaponAttachments(npc, weaponItem, retry + 1));
+                else
+                    Puts($"[BerriesWanted][HEAVY_MODS_SKIPPED] weapon={weaponItem.info?.shortname}; no attachment container.");
+                return;
+            }
+
+            // Start clean so the AK can never retain a muzzle attachment from the prefab.
+            while (weaponItem.contents.itemList != null && weaponItem.contents.itemList.Count > 0)
+                weaponItem.contents.itemList[0].Remove();
+
+            int applied = 0;
+            string weaponName = weaponItem.info == null ? string.Empty : weaponItem.info.shortname;
+
+            if (weaponName == "rifle.ak")
+            {
+                AddWantedWeaponMod(weaponItem, "weapon.mod.holosight", ref applied);
+                AddWantedWeaponMod(weaponItem, "weapon.mod.lasersight", ref applied);
+            }
+            else
+            {
+                // For M249 and M4 shotgun, try a shuffled selection of standard attachments.
+                // Rust's weapon container accepts only attachments compatible with that firearm.
+                string[] candidates =
+                {
+                    "weapon.mod.holosight",
+                    "weapon.mod.lasersight",
+                    "weapon.mod.silencer",
+                    "weapon.mod.flashlight",
+                    "weapon.mod.muzzlebrake",
+                    "weapon.mod.muzzleboost",
+                    "weapon.mod.small.scope",
+                    "weapon.mod.simplesight"
+                };
+
+                for (int i = candidates.Length - 1; i > 0; i--)
+                {
+                    int j = UnityEngine.Random.Range(0, i + 1);
+                    string temp = candidates[i];
+                    candidates[i] = candidates[j];
+                    candidates[j] = temp;
+                }
+
+                int desiredMods = 2 + UnityEngine.Random.Range(0, 3);
+                for (int i = 0; i < candidates.Length && applied < desiredMods; i++)
+                    AddWantedWeaponMod(weaponItem, candidates[i], ref applied);
+            }
+
+            BaseProjectile held = weaponItem.GetHeldEntity() as BaseProjectile;
+            if (held != null && held.primaryMagazine != null)
+            {
+                held.primaryMagazine.contents = held.primaryMagazine.capacity;
+                held.SendNetworkUpdateImmediate();
+            }
+
+            weaponItem.MarkDirty();
+            npc.UpdateActiveItem(weaponItem.uid);
+            npc.SendNetworkUpdateImmediate();
+
+            Puts($"[BerriesWanted][HEAVY_MODS_APPLIED] weapon={weaponName} mods={applied}; AK muzzle mods=0; M249/M4 use compatible mods only.");
         }
 
         private void ApplyScientistLoadout(HumanNPC npc, string division, int preset, int retry)
