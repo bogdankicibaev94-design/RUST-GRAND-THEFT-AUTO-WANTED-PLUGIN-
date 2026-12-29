@@ -2283,6 +2283,8 @@ namespace Oxide.Plugins
                     if (bot == null) continue;
 
                     DisableAirNpcNavigation(bot, true);
+                    foreach (Renderer part in bot.GetComponentsInChildren<Renderer>(true))
+                        if (part != null) part.enabled = false;
                     bot.SetParent(cargo);
                     bot.transform.localPosition = deckOffsets[i];
                     bot.transform.localRotation = Quaternion.identity;
@@ -2763,6 +2765,8 @@ namespace Oxide.Plugins
                     + Vector3.up * 0.25f;
                 bot.transform.position = dropPosition;
                 bot.transform.rotation = Quaternion.LookRotation(-heli.transform.forward, Vector3.up);
+                foreach (Renderer part in bot.GetComponentsInChildren<Renderer>(true))
+                    if (part != null) part.enabled = true;
 
                 Rigidbody body = bot.GetComponent<Rigidbody>();
                 if (body != null)
