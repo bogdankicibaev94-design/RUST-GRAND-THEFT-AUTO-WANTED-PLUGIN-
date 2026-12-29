@@ -8,20 +8,21 @@ using Oxide.Core;
 using Oxide.Core.Libraries;
 using Oxide.Game.Rust.Cui;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Oxide.Plugins
 {
-    [Info("BerriesSkills", "HyperX", "7.1.0-beta5")]
+    [Info("BerriesSkills", "HyperX", "7.1.0-beta6")]
     public class BerriesSkills : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
         private const string SkillUI = "Berries_Skills_UI";
         private const int SkillTabCount = 7;
         private const int NodesPerTab = 20;
-        private const float CardWidth = 0.132f;
-        private const float CardHeight = 0.105f;
-        private const float CardGap = 0.006f;
-        private const int SkillTreeDataVersion = 2;
+        private const float CardWidth = 0.46f;
+        private const float CardHeight = 126f;
+        private const float CardGap = 12f;
+        private const int SkillTreeDataVersion = 3;
 
         private Dictionary<ulong, PlayerData> _data = new Dictionary<ulong, PlayerData>();
         private readonly Dictionary<ulong, int> _tab = new Dictionary<ulong, int>();
@@ -53,6 +54,8 @@ namespace Oxide.Plugins
             public int Max;
             public int Column;
             public int Row;
+            public int Branch;
+            public int RequiredSpentPoints;
             public float X;
             public float Y;
 
@@ -216,81 +219,74 @@ private static int GetSkillMaxRank(string id)
 
         private static void ApplyWorkbenchLayout(List<SkillNode> tree)
         {
-            int[] rowCounts = { 1, 2, 4, 6, 7 };
-            int[][][] parentsByTab =
+            // Five visually separate branches per tab. Their lengths intentionally vary:
+            // 5, 3, 4, 2 and 6 skills instead of the old 1-2-4-6-7 pyramid.
+            int[] branchCounts = { 5, 3, 4, 2, 6 };
+            int[] branchColumns = { 0, 1, 0, 1, 1 };
+            int[] branchPointThresholds = { 0, 4, 8, 12, 16 };
+            int[] descriptionOrderPerTab =
             {
-                new int[][]
-                {
-                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 0, 1, 1 },
-                    new int[] { 0, 0, 1, 2, 3, 3 }, new int[] { 0, 0, 1, 2, 3, 4, 5 }
-                },
-                new int[][]
-                {
-                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 1, 0, 1 },
-                    new int[] { 0, 1, 2, 3, 2, 3 }, new int[] { 0, 1, 2, 3, 4, 5, 4 }
-                },
-                new int[][]
-                {
-                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 0, 1, 1 },
-                    new int[] { 0, 1, 1, 2, 3, 3 }, new int[] { 0, 1, 2, 3, 4, 5, 5 }
-                },
-                new int[][]
-                {
-                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 1, 0, 1 },
-                    new int[] { 0, 0, 1, 2, 3, 3 }, new int[] { 0, 0, 1, 2, 3, 4, 5 }
-                },
-                new int[][]
-                {
-                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 0, 0, 1 },
-                    new int[] { 0, 1, 1, 2, 3, 3 }, new int[] { 0, 1, 2, 3, 4, 5, 5 }
-                },
-                new int[][]
-                {
-                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 1, 1, 1 },
-                    new int[] { 0, 1, 2, 2, 3, 3 }, new int[] { 0, 0, 1, 2, 3, 4, 5 }
-                },
-                new int[][]
-                {
-                    new int[] { -1 }, new int[] { 0, 0 }, new int[] { 0, 1, 0, 1 },
-                    new int[] { 0, 1, 1, 2, 3, 3 }, new int[] { 0, 1, 2, 3, 4, 5, 5 }
-                }
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+                10, 11, 12, 13, 14, 15, 16, 17, 18, 19
             };
-            int[][] descriptionOrder =
-            {
-                new int[] { 0, 4, 13, 14, 1, 5, 15, 16, 3, 17, 18, 19, 6, 7, 8, 9, 2, 10, 11, 12 },
-                new int[] { 0, 5, 7, 8, 1, 6, 9, 10, 2, 11, 12, 13, 3, 14, 15, 16, 4, 17, 18, 19 },
-                new int[] { 0, 5, 7, 8, 2, 6, 9, 10, 3, 11, 12, 13, 4, 14, 15, 16, 1, 17, 18, 19 },
-                new int[] { 0, 4, 7, 8, 1, 5, 9, 10, 13, 14, 15, 16, 2, 6, 11, 12, 3, 17, 18, 19 },
-                new int[] { 0, 3, 7, 8, 1, 5, 11, 13, 2, 6, 12, 19, 4, 9, 10, 14, 15, 16, 17, 18 },
-                new int[] { 0, 3, 4, 7, 1, 8, 9, 13, 2, 10, 14, 15, 5, 11, 16, 17, 6, 12, 18, 19 },
-                new int[] { 0, 3, 7, 13, 1, 4, 8, 14, 6, 10, 11, 18, 5, 2, 9, 15, 12, 16, 17, 19 }
-            };
+
             for (int tab = 0; tab < SkillTabCount; tab++)
             {
                 List<SkillNode> nodes = tree.FindAll(x => x.Tab == tab);
                 nodes.Sort((a, b) => (a.Column * 4 + a.Row).CompareTo(b.Column * 4 + b.Row));
-                if (nodes.Count != NodesPerTab) throw new System.InvalidOperationException("Each tab must contain exactly 20 skills.");
+                if (nodes.Count != NodesPerTab)
+                    throw new System.InvalidOperationException("Each tab must contain exactly 20 skills.");
+
+                int[] descriptionOrder = GetDescriptionOrder(tab);
+                int[] columnTop = { 0, 0 };
                 int cursor = 0;
-                List<SkillNode> previous = new List<SkillNode>();
-                for (int row = 0; row < rowCounts.Length; row++)
+
+                for (int branch = 0; branch < branchCounts.Length; branch++)
                 {
-                    List<SkillNode> current = new List<SkillNode>();
-                    for (int column = 0; column < rowCounts[row]; column++)
+                    int column = branchColumns[branch];
+                    int branchTop = columnTop[column];
+                    List<SkillNode> previous = new List<SkillNode>();
+
+                    for (int row = 0; row < branchCounts[branch]; row++)
                     {
-                        SkillNode node = nodes[cursor++];
-                        node.Row = row;
+                        SkillNode node = nodes[cursor];
+                        int descriptionIndex = descriptionOrder[cursor];
+                        cursor++;
+
+                        node.Branch = branch;
                         node.Column = column;
+                        node.Row = row;
                         node.Max = GetSkillMaxRank(node.Id);
-                        node.Title = SkillTitles[tab][descriptionOrder[tab][cursor - 1]];
-                        node.Desc = SkillDescriptions[tab][descriptionOrder[tab][cursor - 1]];
+                        node.Title = SkillTitles[tab][descriptionIndex];
+                        node.Desc = SkillDescriptions[tab][descriptionIndex];
                         node.WorkshopId = GetWorkshopIdForSkill(node.Id, node.ItemIcon);
-                        node.X = (1f - rowCounts[row] * CardWidth - (rowCounts[row] - 1) * CardGap) * 0.5f + column * (CardWidth + CardGap);
-                        node.Y = 0.665f - row * 0.132f;
-                        node.ParentId = row == 0 ? "" : previous[parentsByTab[tab][row][column]].Id;
-                        current.Add(node);
+                        node.X = column == 0 ? 0.025f : 0.515f;
+                        node.Y = branchTop + 36f + row * (CardHeight + CardGap);
+                        node.RequiredSpentPoints = branchPointThresholds[branch] + row * 2;
+                        node.ParentId = row == 0 ? string.Empty : previous[row - 1].Id;
+                        previous.Add(node);
                     }
-                    previous = current;
+
+                    columnTop[column] += 36 + branchCounts[branch] * (int)(CardHeight + CardGap) + 26;
                 }
+
+                if (cursor != NodesPerTab)
+                    throw new System.InvalidOperationException("Skill layout did not place all 20 nodes.");
+            }
+        }
+
+        private static int[] GetDescriptionOrder(int tab)
+        {
+            // Existing titles/descriptions stay assigned to the same skill IDs as before.
+            switch (tab)
+            {
+                case 0: return new int[] { 0, 4, 13, 14, 1, 5, 15, 16, 3, 17, 18, 19, 6, 7, 8, 9, 2, 10, 11, 12 };
+                case 1: return new int[] { 0, 5, 7, 8, 1, 6, 9, 10, 2, 11, 12, 13, 3, 14, 15, 16, 4, 17, 18, 19 };
+                case 2: return new int[] { 0, 5, 7, 8, 2, 6, 9, 10, 3, 11, 12, 13, 4, 14, 15, 16, 1, 17, 18, 19 };
+                case 3: return new int[] { 0, 4, 7, 8, 1, 5, 9, 10, 13, 14, 15, 16, 2, 6, 11, 12, 3, 17, 18, 19 };
+                case 4: return new int[] { 0, 3, 7, 8, 1, 5, 11, 13, 2, 6, 12, 19, 4, 9, 10, 14, 15, 16, 17, 18 };
+                case 5: return new int[] { 0, 3, 4, 7, 1, 8, 9, 13, 2, 10, 14, 15, 5, 11, 16, 17, 6, 12, 18, 19 };
+                default: return new int[] { 0, 3, 7, 13, 1, 4, 8, 14, 6, 10, 11, 18, 5, 2, 9, 15, 12, 16, 17, 19 };
             }
         }
 
@@ -740,9 +736,25 @@ private static int GetSkillMaxRank(string id)
             SendReply(player, "<color=#FF2A42>[Berries Skills]</color> Все изученные ранги сброшены. Возвращено очков: " + refund + ".");
         }
 
+        private int GetTotalPointsSpent(ulong uid)
+        {
+            PlayerData data = GetData(uid);
+            int total = 0;
+            foreach (SkillNode node in _tree)
+            {
+                int rank;
+                if (data.Skills.TryGetValue(node.Id, out rank))
+                    total += Mathf.Clamp(rank, 0, node.Max);
+            }
+            return total;
+        }
+
         private bool IsUnlocked(ulong uid, SkillNode node)
         {
-            if (node == null || string.IsNullOrEmpty(node.ParentId)) return node != null;
+            if (node == null) return false;
+            if (GetTotalPointsSpent(uid) < node.RequiredSpentPoints) return false;
+            if (string.IsNullOrEmpty(node.ParentId)) return true;
+
             SkillNode parent = _tree.Find(x => x.Id == node.ParentId);
             return parent != null && GetSkill(uid, parent.Id) >= parent.Max;
         }
@@ -899,33 +911,96 @@ private static int GetSkillMaxRank(string id)
                 RectTransform = { AnchorMin = "0.025 0.785", AnchorMax = "0.975 0.82" }
             }, SkillUI + "_Main");
 
-            // Workbench-style elbow connectors: each parent creates a shared branch to its children.
-            for (int i = 0; i < nodes.Count; i++)
+            string scrollId = SkillUI + "_Scroll";
+            const int contentHeight = 1810;
+            ui.Add(new CuiElement
             {
-                SkillNode parent = nodes[i];
-                List<SkillNode> children = nodes.FindAll(x => x.ParentId == parent.Id);
-                if (children.Count == 0) continue;
-                bool branchUnlocked = GetSkill(player.userID, parent.Id) >= parent.Max;
-                float parentX = parent.X + CardWidth * 0.5f;
-                float parentBottom = parent.Y;
-                float childTop = children[0].Y + CardHeight;
-                float trunkY = (parentBottom + childTop) * 0.5f;
-                float childMin = float.MaxValue;
-                float childMax = float.MinValue;
-                for (int c = 0; c < children.Count; c++)
+                Name = scrollId,
+                Parent = SkillUI + "_Main",
+                Components =
                 {
-                    float childX = children[c].X + CardWidth * 0.5f;
-                    childMin = Mathf.Min(childMin, childX);
-                    childMax = Mathf.Max(childMax, childX);
+                    new CuiNeedsCursorComponent(),
+                    new CuiImageComponent { Color = "0.018 0.021 0.028 0.98" },
+                    new CuiScrollViewComponent
+                    {
+                        ContentTransform = new CuiRectTransform
+                        {
+                            AnchorMin = "0 0.99",
+                            AnchorMax = "1 0.99",
+                            OffsetMin = "0 -" + contentHeight,
+                            OffsetMax = "0 0",
+                            Pivot = "0.5 1"
+                        },
+                        Vertical = true,
+                        Horizontal = false,
+                        MovementType = ScrollRect.MovementType.Clamped,
+                        Elasticity = 0.18f,
+                        Inertia = true,
+                        DecelerationRate = 0.25f,
+                        ScrollSensitivity = 42f,
+                        VerticalScrollbar = new CuiScrollbar { AutoHide = false, Size = 16 }
+                    },
+                    new CuiRectTransformComponent
+                    {
+                        AnchorMin = "0.025 0.115",
+                        AnchorMax = "0.975 0.765",
+                        Pivot = "0.5 1"
+                    }
                 }
-                AddTreeLine(ui, parentX, parentBottom, parentX, trunkY, branchUnlocked, fade);
-                if (children.Count > 1)
-                    AddTreeLine(ui, childMin, trunkY, childMax, trunkY, branchUnlocked, fade);
-                for (int c = 0; c < children.Count; c++)
+            });
+
+            string contentId = scrollId + "___Content";
+            string[] branchNames =
+            {
+                "ОСНОВНАЯ СПЕЦИАЛИЗАЦИЯ",
+                "ТАКТИЧЕСКАЯ ВЕТКА",
+                "ПОДДЕРЖКА",
+                "ПРОФЕССИОНАЛЬНАЯ ВЕТКА",
+                "МАСТЕРСКАЯ ВЕТКА"
+            };
+            int[] branchCounts = { 5, 3, 4, 2, 6 };
+            int[] branchColumns = { 0, 1, 0, 1, 1 };
+            int[] columnTop = { 0, 0 };
+
+            for (int branch = 0; branch < branchCounts.Length; branch++)
+            {
+                int column = branchColumns[branch];
+                float x = column == 0 ? 0.025f : 0.515f;
+                int top = columnTop[column];
+
+                ui.Add(new CuiLabel
                 {
-                    float childX = children[c].X + CardWidth * 0.5f;
-                    AddTreeLine(ui, childX, trunkY, childX, childTop, branchUnlocked, fade);
-                }
+                    Text =
+                    {
+                        Text = "<color=#FF304D>" + (branch + 1).ToString("00") + "</color>  " + branchNames[branch] +
+                               "  <color=#777D89>• " + branchCounts[branch] + " НАВЫКОВ</color>",
+                        FontSize = 12,
+                        Align = TextAnchor.MiddleLeft,
+                        Color = "0.92 0.93 0.96 1"
+                    },
+                    RectTransform =
+                    {
+                        AnchorMin = x.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1",
+                        AnchorMax = (x + CardWidth).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1",
+                        OffsetMin = "0 -" + (top + 31),
+                        OffsetMax = "0 -" + top
+                    }
+                }, contentId);
+
+                // A vertical rail visually connects each independent branch without forming a pyramid.
+                ui.Add(new CuiPanel
+                {
+                    Image = { Color = "0.45 0.08 0.13 0.8" },
+                    RectTransform =
+                    {
+                        AnchorMin = (x + 0.006f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1",
+                        AnchorMax = (x + 0.009f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1",
+                        OffsetMin = "0 -" + (top + 38 + branchCounts[branch] * (CardHeight + CardGap)),
+                        OffsetMax = "0 -" + (top + 34)
+                    }
+                }, contentId);
+
+                columnTop[column] += 36 + branchCounts[branch] * (int)(CardHeight + CardGap) + 26;
             }
 
             foreach (SkillNode node in nodes)
@@ -945,27 +1020,38 @@ private static int GetSkillMaxRank(string id)
                     Image = { Color = cardColor, FadeIn = fade },
                     RectTransform =
                     {
-                        AnchorMin = node.X.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + node.Y.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
-                        AnchorMax = (node.X + CardWidth).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " " + (node.Y + CardHeight).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)
+                        AnchorMin = node.X.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1",
+                        AnchorMax = (node.X + CardWidth).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " 1",
+                        OffsetMin = "0 -" + (node.Y + CardHeight),
+                        OffsetMax = "0 -" + node.Y
                     }
-                }, SkillUI + "_Main", cardId);
+                }, contentId, cardId);
 
                 ui.Add(new CuiPanel
                 {
                     Image = { Color = stripeColor },
-                    RectTransform = { AnchorMin = "0 0", AnchorMax = "0.018 1" }
+                    RectTransform = { AnchorMin = "0 0", AnchorMax = "0.014 1" }
                 }, cardId);
 
                 string workshopUrl;
-                if (!string.IsNullOrEmpty(node.WorkshopId) && _workshopPreviewUrls.TryGetValue(node.WorkshopId, out workshopUrl))
+                if (!string.IsNullOrEmpty(node.WorkshopId) &&
+                    _workshopPreviewUrls.TryGetValue(node.WorkshopId, out workshopUrl))
                 {
                     ui.Add(new CuiElement
                     {
                         Parent = cardId,
                         Components =
                         {
-                            new CuiRawImageComponent { Url = workshopUrl, Color = unlocked ? "1 1 1 1" : "0.42 0.43 0.48 0.8" },
-                            new CuiRectTransformComponent { AnchorMin = "0.025 0.34", AnchorMax = "0.225 0.92" }
+                            new CuiRawImageComponent
+                            {
+                                Url = workshopUrl,
+                                Color = unlocked ? "1 1 1 1" : "0.42 0.43 0.48 0.8"
+                            },
+                            new CuiRectTransformComponent
+                            {
+                                AnchorMin = "0.025 0.17",
+                                AnchorMax = "0.245 0.91"
+                            }
                         }
                     });
                 }
@@ -979,8 +1065,16 @@ private static int GetSkillMaxRank(string id)
                             Parent = cardId,
                             Components =
                             {
-                                new CuiImageComponent { ItemId = itemDef.itemid, Color = unlocked ? "1 1 1 1" : "0.42 0.43 0.48 0.8" },
-                                new CuiRectTransformComponent { AnchorMin = "0.025 0.34", AnchorMax = "0.225 0.92" }
+                                new CuiImageComponent
+                                {
+                                    ItemId = itemDef.itemid,
+                                    Color = unlocked ? "1 1 1 1" : "0.42 0.43 0.48 0.8"
+                                },
+                                new CuiRectTransformComponent
+                                {
+                                    AnchorMin = "0.025 0.17",
+                                    AnchorMax = "0.245 0.91"
+                                }
                             }
                         });
                     }
@@ -988,20 +1082,39 @@ private static int GetSkillMaxRank(string id)
 
                 ui.Add(new CuiLabel
                 {
-                    Text = { Text = node.Title, FontSize = 9, Align = TextAnchor.MiddleLeft, Color = unlocked ? "1 1 1 1" : "0.50 0.52 0.57 1" },
-                    RectTransform = { AnchorMin = "0.24 0.68", AnchorMax = "0.78 0.94" }
+                    Text =
+                    {
+                        Text = node.Title,
+                        FontSize = 13,
+                        Align = TextAnchor.MiddleLeft,
+                        Color = unlocked ? "1 1 1 1" : "0.50 0.52 0.57 1"
+                    },
+                    RectTransform = { AnchorMin = "0.275 0.69", AnchorMax = "0.80 0.96" }
                 }, cardId);
 
                 ui.Add(new CuiLabel
                 {
-                    Text = { Text = current + "/" + node.Max, FontSize = 9, Align = TextAnchor.MiddleRight, Color = maxed ? "0.30 0.95 0.50 1" : "1 0.40 0.48 1" },
-                    RectTransform = { AnchorMin = "0.78 0.68", AnchorMax = "0.96 0.94" }
+                    Text =
+                    {
+                        Text = current + "/" + node.Max,
+                        FontSize = 12,
+                        Align = TextAnchor.MiddleRight,
+                        Color = maxed ? "0.30 0.95 0.50 1" : "1 0.40 0.48 1"
+                    },
+                    RectTransform = { AnchorMin = "0.80 0.69", AnchorMax = "0.97 0.96" }
                 }, cardId);
 
                 ui.Add(new CuiLabel
                 {
-                    Text = { Text = node.Desc, FontSize = 7, Align = TextAnchor.UpperLeft, Color = unlocked ? "0.80 0.82 0.87 1" : "0.42 0.44 0.49 1" },
-                    RectTransform = { AnchorMin = "0.24 0.27", AnchorMax = "0.96 0.68" }
+                    Text =
+                    {
+                        Text = node.Desc + "  <color=#B2B7C2>Открытие: " +
+                               node.RequiredSpentPoints + " очков вложено</color>",
+                        FontSize = 10,
+                        Align = TextAnchor.UpperLeft,
+                        Color = unlocked ? "0.80 0.82 0.87 1" : "0.42 0.44 0.49 1"
+                    },
+                    RectTransform = { AnchorMin = "0.275 0.36", AnchorMax = "0.97 0.69" }
                 }, cardId);
 
                 string buttonText = maxed ? "ИЗУЧЕНО" :
@@ -1013,14 +1126,20 @@ private static int GetSkillMaxRank(string id)
                 ui.Add(new CuiButton
                 {
                     Button = { Command = command, Color = buttonColor },
-                    RectTransform = { AnchorMin = "0.045 0.045", AnchorMax = "0.955 0.235" },
-                    Text = { Text = buttonText, FontSize = 7, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" }
+                    RectTransform = { AnchorMin = "0.275 0.08", AnchorMax = "0.97 0.31" },
+                    Text = { Text = buttonText, FontSize = 10, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" }
                 }, cardId);
             }
 
             ui.Add(new CuiLabel
             {
-                Text = { Text = "Схема как у верстака: 1 → 2 → 4 → 6 → 7 навыков. Следующие уровни ветки открываются после изучения родительского навыка.", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.56 0.59 0.65 1" },
+                Text =
+                {
+                    Text = "5 независимых веток разной длины. Новые ветки открываются за вложенные очки; следующий узел требует максимального ранга родительского навыка.",
+                    FontSize = 9,
+                    Align = TextAnchor.MiddleLeft,
+                    Color = "0.56 0.59 0.65 1"
+                },
                 RectTransform = { AnchorMin = "0.025 0.035", AnchorMax = "0.975 0.09" }
             }, SkillUI + "_Main");
 
