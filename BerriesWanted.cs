@@ -2149,28 +2149,39 @@ namespace Oxide.Plugins
                     return;
                 }
 
-                BaseMountable[] mounts = heli.GetComponentsInChildren<BaseMountable>(true);
-                Array.Sort(mounts, (a, b) => string.Compare(a == null ? string.Empty : a.ShortPrefabName,
-                    b == null ? string.Empty : b.ShortPrefabName, StringComparison.OrdinalIgnoreCase));
-                if (mounts == null || mounts.Length < 2)
+                BaseVehicle ch47Vehicle = heli as BaseVehicle;
+                List<WantedCrewSeat> ch47Seats = GetWantedCrewSeats(ch47Vehicle, 2);
+                WantedCrewSeat pilotSeat = null;
+                WantedCrewSeat gunnerSeat = null;
+                foreach (WantedCrewSeat seatInfo in ch47Seats)
                 {
-                    PrintError("[BerriesWanted][CH47_NPC_ANCHORS_MISSING] Expected two native NPC seat anchors.");
+                    if (seatInfo == null || seatInfo.Mount == null) continue;
+                    if (seatInfo.IsDriver && pilotSeat == null) pilotSeat = seatInfo;
+                    else if (!seatInfo.IsDriver && gunnerSeat == null) gunnerSeat = seatInfo;
+                }
+
+                if (ch47Vehicle == null || pilotSeat == null || gunnerSeat == null)
+                {
+                    PrintError("[BerriesWanted][CH47_CREW_SEATS_MISSING] Could not locate one driver seat and one passenger seat from native mount metadata.");
                     state.Chinooks.Remove(record);
                     state.Squad.Remove(heli);
                     heli.Kill();
                     return;
                 }
 
+                BaseMountable pilotMount = pilotSeat.Mount;
+                BaseMountable gunnerMount = gunnerSeat.Mount;
+
                 // Reuse CH47's own native seat occupants if the Rust build spawned them.
-                record.Pilot = mounts[0].GetMounted() as HumanNPC;
+                record.Pilot = pilotMount.GetMounted() as HumanNPC;
                 if (record.Pilot == null)
                 {
-                    record.Pilot = CreateAirScientist(state, target, mounts[0].transform.position, 300f, true);
+                    record.Pilot = CreateAirScientist(state, target, pilotMount.transform.position, 300f, true);
                     if (record.Pilot != null)
                     {
                         if (!record.Crew.Contains(record.Pilot)) record.Crew.Add(record.Pilot);
-                        mounts[0].AttemptMount(record.Pilot);
-                        timer.Once(0.2f, () => FinishChinookSeatMount(record, mounts[0], record.Pilot, true, 0));
+                        pilotMount.AttemptMount(record.Pilot);
+                        timer.Once(0.2f, () => FinishChinookSeatMount(record, pilotMount, record.Pilot, true, 0));
                     }
                 }
                 else
@@ -2181,15 +2192,15 @@ namespace Oxide.Plugins
                     DisableAirNpcNavigation(record.Pilot, true);
                 }
 
-                record.Gunner = mounts[1].GetMounted() as HumanNPC;
+                record.Gunner = gunnerMount.GetMounted() as HumanNPC;
                 if (record.Gunner == null)
                 {
-                    record.Gunner = CreateAirScientist(state, target, mounts[1].transform.position, 250f, false);
+                    record.Gunner = CreateAirScientist(state, target, gunnerMount.transform.position, 250f, false);
                     if (record.Gunner != null)
                     {
                         if (!record.Crew.Contains(record.Gunner)) record.Crew.Add(record.Gunner);
-                        mounts[1].AttemptMount(record.Gunner);
-                        timer.Once(0.2f, () => FinishChinookSeatMount(record, mounts[1], record.Gunner, false, 0));
+                        gunnerMount.AttemptMount(record.Gunner);
+                        timer.Once(0.2f, () => FinishChinookSeatMount(record, gunnerMount, record.Gunner, false, 0));
                     }
                 }
                 else
@@ -2242,9 +2253,9 @@ namespace Oxide.Plugins
                         if (deckBot != null && !deckBot.IsDestroyed && !deckBot.IsDead()) livingDeck++;
 
                     bool pilotReady = record.Pilot != null && !record.Pilot.IsDestroyed &&
-                        !record.Pilot.IsDead() && record.Pilot.GetMounted() == mounts[0];
+                        !record.Pilot.IsDead() && record.Pilot.GetMounted() == pilotMount;
                     bool gunnerReady = record.Gunner != null && !record.Gunner.IsDestroyed &&
-                        !record.Gunner.IsDead() && record.Gunner.GetMounted() == mounts[1];
+                        !record.Gunner.IsDead() && record.Gunner.GetMounted() == gunnerMount;
 
                     if (livingDeck == 6 && pilotReady && gunnerReady)
                     {
