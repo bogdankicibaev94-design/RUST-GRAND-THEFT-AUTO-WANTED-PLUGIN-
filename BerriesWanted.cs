@@ -5,7 +5,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta17")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta18")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1626,6 +1626,7 @@ namespace Oxide.Plugins
 
             state.Squad.Add(npc);
             state.Snipers.Add(record);
+            if (npc.userID != 0UL) _wantedNpcUserIds.Add(npc.userID);
 
             // Snipers are intentionally excluded from RegisterWantedNpc/TrackWantedNpcPositions:
             // they are fixed-position manual marksmen, not roaming/navmesh responders.
@@ -1811,7 +1812,15 @@ namespace Oxide.Plugins
                     }
                     if (sniper.Target == null || !sniper.Target.IsConnected || state.Stars < 6 ||
                         sniper.WeaponItem == null || sniper.WeaponItem.parent == null)
+                    {
+                        state.Snipers.RemoveAt(i);
+                        if (sniper.Npc != null && !sniper.Npc.IsDestroyed)
+                        {
+                            state.Squad.Remove(sniper.Npc);
+                            sniper.Npc.Kill();
+                        }
                         continue;
+                    }
 
                     Vector3 targetPoint = sniper.Target.transform.position + Vector3.up * 1.0f;
                     Vector3 aim = targetPoint - sniper.Npc.transform.position;
@@ -2082,22 +2091,6 @@ namespace Oxide.Plugins
             }
 
             attachment.Remove();
-        }
-
-        private void AddScientistWear(HumanNPC npc, string shortname, ulong skinId)
-        {
-            if (npc == null || npc.IsDestroyed || npc.inventory == null || npc.inventory.containerWear == null) return;
-            Item item = ItemManager.CreateByName(shortname, 1, skinId);
-            if (item == null)
-            {
-                Puts($"[BerriesWanted][LOADOUT_ITEM_MISSING] item={shortname} skin={skinId}.");
-                return;
-            }
-            if (!item.MoveToContainer(npc.inventory.containerWear))
-            {
-                item.Remove();
-                Puts($"[BerriesWanted][LOADOUT_SLOT_FAILED] item={shortname} skin={skinId}.");
-            }
         }
 
         private void EquipCar(BaseVehicle veh, int tier)
