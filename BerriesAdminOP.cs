@@ -55,14 +55,16 @@ namespace Oxide.Plugins
  * 
  */
 
-    [Info("BerriesAdminOP", "HyperX", "27.5.0-beta3")]
+    [Info("BerriesAdminOP", "HyperX", "27.5.0-beta4")]
     public class BerriesAdminOP : RustPlugin
     {
         private const string OpUI = "Berries_OP_UI";
         private readonly Oxide.Core.Libraries.Permission _embeddedPermission = Interface.Oxide.GetLibrary<Oxide.Core.Libraries.Permission>();
         private readonly Oxide.Core.Libraries.Lang _embeddedLang = Interface.Oxide.GetLibrary<Oxide.Core.Libraries.Lang>();
         private const string SavedBuildingsFile = "BerriesAdminOP_SavedBuildings";
+        private const string SavedBuildingNamesFile = "BerriesAdminOP_SavedBuildingNames";
         private Dictionary<ulong, List<string>> _savedBuildings = new Dictionary<ulong, List<string>>();
+        private Dictionary<ulong, Dictionary<string, string>> _savedBuildingNames = new Dictionary<ulong, Dictionary<string, string>>();
         private const ulong OwnerSteamId = 76561199705997204UL;
         private const string OpAccessDataFile = "BerriesAdminOP_Access";
         private HashSet<ulong> _opAccess = new HashSet<ulong>();
@@ -171,6 +173,7 @@ namespace Oxide.Plugins
             LoadOpAccess();
             InitEmbeddedCopyPaste();
             LoadSavedBuildings();
+            LoadSavedBuildingNames();
             try
             {
                 var savedChoices = Interface.Oxide.DataFileSystem.ReadObject<Dictionary<ulong, int>>(ChaosChoiceDataFile);
@@ -213,7 +216,7 @@ namespace Oxide.Plugins
             catch (System.Exception ex) { PrintError("Не удалось сохранить выбранные сценарии: " + ex.Message); }
         }
 
-        private void OnServerSave() { SaveActCfg(); SaveOpAccess(); SaveSavedBuildings(); SaveChaosChoices(); }
+        private void OnServerSave() { SaveActCfg(); SaveOpAccess(); SaveSavedBuildings(); SaveSavedBuildingNames(); SaveChaosChoices(); }
         private void LoadSavedBuildings()
         {
             try
@@ -239,6 +242,61 @@ namespace Oxide.Plugins
                 _savedBuildings[userId] = list = new List<string>();
             return list;
         }
+        private void LoadSavedBuildingNames()
+        {
+            try
+            {
+                var saved = Interface.Oxide.DataFileSystem.ReadObject<Dictionary<ulong, Dictionary<string, string>>>(SavedBuildingNamesFile);
+                _savedBuildingNames = saved ?? new Dictionary<ulong, Dictionary<string, string>>();
+            }
+            catch (System.Exception ex)
+            {
+                _savedBuildingNames = new Dictionary<ulong, Dictionary<string, string>>();
+                PrintWarning("Не удалось загрузить имена сохранённых построек: " + ex.Message);
+            }
+        }
+        private void SaveSavedBuildingNames()
+        {
+            try { Interface.Oxide.DataFileSystem.WriteObject(SavedBuildingNamesFile, _savedBuildingNames); }
+            catch (System.Exception ex) { PrintError("Не удалось сохранить имена построек: " + ex.Message); }
+        }
+        private Dictionary<string, string> GetSavedBuildingNameMap(ulong userId)
+        {
+            Dictionary<string, string> names;
+            if (!_savedBuildingNames.TryGetValue(userId, out names) || names == null)
+                _savedBuildingNames[userId] = names = new Dictionary<string, string>();
+            return names;
+        }
+        private string GetSavedBuildingName(ulong userId, string snapshotId, int index)
+        {
+            string name;
+            Dictionary<string, string> names = GetSavedBuildingNameMap(userId);
+            if (names.TryGetValue(snapshotId, out name) && !string.IsNullOrEmpty(name))
+                return name;
+            return "Постройка " + (index + 1);
+        }
+        [ChatCommand("house")]
+        private void CmdHouseName(BasePlayer player, string command, string[] args)
+        {
+            if (player == null || !HasOpAccess(player.userID)) return;
+            if (args == null || args.Length < 3 || !string.Equals(args[0], "name", System.StringComparison.OrdinalIgnoreCase))
+            {
+                SendReply(player, "Использование: /house name <номер> <название>");
+                return;
+            }
+            int index;
+            if (!int.TryParse(args[1], out index)) { SendReply(player, "Укажи номер сохранения из списка."); return; }
+            List<string> houses = GetSavedBuildings(player.userID);
+            index--;
+            if (index < 0 || index >= houses.Count) { SendReply(player, "Сохранение с таким номером не найдено."); return; }
+            string name = string.Join(" ", args.Skip(2).ToArray()).Replace("<", "").Replace(">", "").Trim();
+            if (string.IsNullOrWhiteSpace(name)) { SendReply(player, "Название не должно быть пустым."); return; }
+            if (name.Length > 28) name = name.Substring(0, 28);
+            GetSavedBuildingNameMap(player.userID)[houses[index]] = name;
+            SaveSavedBuildingNames();
+            SendReply(player, "Название сохранения изменено: «" + name + "».");
+            DrawOp(player);
+        }
         [ConsoleCommand("berries.house.save")]
         private void CmdHouseSave(ConsoleSystem.Arg arg)
         {
@@ -256,7 +314,9 @@ namespace Oxide.Plugins
                 new System.Action(() =>
                 {
                     if (!list.Contains(id)) list.Add(id);
+                    GetSavedBuildingNameMap(p.userID)[id] = "Постройка " + list.Count;
                     SaveSavedBuildings();
+                    SaveSavedBuildingNames();
                     if (p != null && p.IsConnected)
                     {
                         SendReply(p, "<color=#8ee6a5>Постройка сохранена!</color>");
@@ -295,8 +355,11 @@ namespace Oxide.Plugins
             if (!int.TryParse(arg.Args[0], out index)) return;
             var list = GetSavedBuildings(p.userID);
             if (index < 0 || index >= list.Count) return;
+            string removedId = list[index];
             list.RemoveAt(index);
+            GetSavedBuildingNameMap(p.userID).Remove(removedId);
             SaveSavedBuildings();
+            SaveSavedBuildingNames();
             DrawOp(p);
         }
         private string[] GetChaosActionNames()
@@ -719,6 +782,7 @@ namespace Oxide.Plugins
         {
             SaveActCfg();
             SaveSavedBuildings();
+            SaveSavedBuildingNames();
             SaveChaosChoices();
             foreach (var p in BasePlayer.activePlayerList)
                 CuiHelper.DestroyUi(p, OpUI);
@@ -845,7 +909,7 @@ namespace Oxide.Plugins
             int mode;
             if (!int.TryParse(arg.Args[0], out mode) || mode < 0 || mode > 2) return;
             int loaded = 0;
-            string[] names = { "BerriesAdminOP", "BerriesWanted", "BerriesCore", "BerriesSkills", "BerriesSkins", "BerriesRacingCars", "BerriesKits", "BerriesRoadProbe" };
+            string[] names = { "BerriesAdminOP", "BerriesWanted", "BerriesCore", "BerriesSkills", "BerriesSkins", "BerriesRacingCars", "BerriesKits", "BerriesPlayerKits", "BerriesRoadProbe" };
             var report = new System.Text.StringBuilder();
             report.AppendLine("[Berries Control] Диагностика");
             if (mode == 0 || mode == 2)
@@ -906,7 +970,7 @@ namespace Oxide.Plugins
             {
                 ui.Add(new CuiPanel { Image = { Color = "0.055 0.058 0.066 1" }, RectTransform = { AnchorMin = "0.245 0.055", AnchorMax = "0.98 0.815" } }, OpUI, OpUI + "_SavedBuildings");
                 ui.Add(new CuiLabel { Text = { Text = "СОХРАНЁННЫЕ ПОСТРОЙКИ", FontSize = 20, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" }, RectTransform = { AnchorMin = "0.03 0.84", AnchorMax = "0.97 0.96" } }, OpUI + "_SavedBuildings");
-                ui.Add(new CuiLabel { Text = { Text = "Наведи прицел на здание и нажми «СОХРАНИТЬ». Движок копирования и установки встроен в BerriesAdminOP.", FontSize = 11, Align = TextAnchor.MiddleLeft, Color = "0.75 0.78 0.82 1" }, RectTransform = { AnchorMin = "0.03 0.75", AnchorMax = "0.97 0.84" } }, OpUI + "_SavedBuildings");
+                ui.Add(new CuiLabel { Text = { Text = "Наведи прицел и нажми «СОХРАНИТЬ». Имя: /house name 1 Название. Движок встроен в BerriesAdminOP.", FontSize = 11, Align = TextAnchor.MiddleLeft, Color = "0.75 0.78 0.82 1" }, RectTransform = { AnchorMin = "0.03 0.75", AnchorMax = "0.97 0.84" } }, OpUI + "_SavedBuildings");
                 ui.Add(new CuiButton { Button = { Command = "berries.house.save", Color = "0.16 0.42 0.27 1" }, RectTransform = { AnchorMin = "0.03 0.62", AnchorMax = "0.43 0.72" }, Text = { Text = "СОХРАНИТЬ ПОСТРОЙКУ ПЕРЕД СОБОЙ", FontSize = 12, Align = TextAnchor.MiddleCenter } }, OpUI + "_SavedBuildings");
                 ui.Add(new CuiLabel { Text = { Text = "СТАТУС: ВСТРОЕННЫЙ ДВИЖОК АКТИВЕН", FontSize = 12, Align = TextAnchor.MiddleLeft, Color = "0.55 0.9 0.65 1" }, RectTransform = { AnchorMin = "0.47 0.62", AnchorMax = "0.97 0.72" } }, OpUI + "_SavedBuildings");
                 var houses = GetSavedBuildings(p.userID);
@@ -915,7 +979,7 @@ namespace Oxide.Plugins
                 for (int i = 0; i < shown; i++)
                 {
                     float y = 0.49f - i * 0.075f;
-                    ui.Add(new CuiLabel { Text = { Text = "ПОСТРОЙКА №" + (i + 1), FontSize = 12, Align = TextAnchor.MiddleLeft, Color = "0.88 0.89 0.92 1" }, RectTransform = { AnchorMin = "0.04 " + (y - 0.01f), AnchorMax = "0.40 " + (y + 0.055f) } }, OpUI + "_SavedBuildings");
+                    ui.Add(new CuiLabel { Text = { Text = (i + 1) + ". " + GetSavedBuildingName(p.userID, houses[i], i), FontSize = 12, Align = TextAnchor.MiddleLeft, Color = "0.88 0.89 0.92 1" }, RectTransform = { AnchorMin = "0.04 " + (y - 0.01f), AnchorMax = "0.40 " + (y + 0.055f) } }, OpUI + "_SavedBuildings");
                     ui.Add(new CuiButton { Button = { Command = "berries.house.place " + i, Color = "0.13 0.38 0.24 1" }, RectTransform = { AnchorMin = "0.43 " + (y - 0.005f), AnchorMax = "0.68 " + (y + 0.055f) }, Text = { Text = "УСТАНОВИТЬ", FontSize = 11, Align = TextAnchor.MiddleCenter } }, OpUI + "_SavedBuildings");
                     ui.Add(new CuiButton { Button = { Command = "berries.house.delete " + i, Color = "0.38 0.13 0.16 1" }, RectTransform = { AnchorMin = "0.70 " + (y - 0.005f), AnchorMax = "0.92 " + (y + 0.055f) }, Text = { Text = "УДАЛИТЬ", FontSize = 11, Align = TextAnchor.MiddleCenter } }, OpUI + "_SavedBuildings");
                 }
