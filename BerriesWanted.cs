@@ -1954,6 +1954,13 @@ namespace Oxide.Plugins
         private void SetChinookHoverHeight(Component controller, float height)
         {
             if (controller == null) return;
+            MethodInfo minHover = controller.GetType().GetMethod("SetMinHoverHeight",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(float) }, null);
+            if (minHover != null)
+            {
+                try { minHover.Invoke(controller, new object[] { height }); }
+                catch (Exception ex) { Puts("[BerriesWanted][CH47_HOVER_HEIGHT_FAILED] " + ex.GetBaseException().Message); }
+            }
             string[] names = { "hoverHeight", "minHoverHeight", "targetHoverHeight", "altitudeProtection" };
             Type type = controller.GetType();
             foreach (string name in names)
@@ -2205,6 +2212,7 @@ namespace Oxide.Plugins
             {
                 HumanNPC bot = record.DeckCrew[i];
                 if (bot == null || bot.IsDestroyed || bot.IsDead()) continue;
+                record.Crew.Remove(bot);
                 bot.SetParent(null);
                 float angle = (360f / Mathf.Max(1, record.DeckCrew.Count)) * i;
                 Vector3 offset = Quaternion.Euler(0f, angle, 0f) * Vector3.forward * 5.5f;
@@ -2288,7 +2296,7 @@ namespace Oxide.Plugins
                 Vector3 follow = target.transform.position + Vector3.up * 52f;
                 SetChinookHoverHeight(record.AiController, 46f);
                 bool commanded = InvokeChinookVectorMethod(record.AiController,
-                    new[] { "SetDestination", "SetLandingTarget", "SetTargetPosition" }, follow);
+                    new[] { "SetMoveTarget", "SetDestination", "SetTargetPosition" }, follow);
                 float targetSpeed = record.TargetVelocity.magnitude;
                 if (targetSpeed < 1.25f) record.StoppedTimer += 0.25f;
                 else record.StoppedTimer = 0f;
@@ -3406,7 +3414,7 @@ namespace Oxide.Plugins
             }
             Vector3 spawnPosition = GetGroundPos(roadPosition);
             string prefab = !string.IsNullOrEmpty(prefabOverride) ? prefabOverride :
-                (tier == 6 ? _heavySci : (tier == 4 ? _rigSci : _roadSci));
+                (tier == 6 ? _heavySci : (s.Stars >= 4 || tier == 4 ? _rigSci : _roadSci));
             var npc = GameManager.server.CreateEntity(prefab, spawnPosition, roadRotation) as HumanNPC;
             if (npc == null) return;
             npc.Spawn();
