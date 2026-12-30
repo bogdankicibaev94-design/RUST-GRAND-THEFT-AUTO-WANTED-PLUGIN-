@@ -5,7 +5,7 @@ using Oxide.Game.Rust.Cui;
 using UnityEngine;
 namespace Oxide.Plugins
 {
-    [Info("BerriesWanted", "HyperX", "39.1.0-beta29")]
+    [Info("BerriesWanted", "HyperX", "39.1.0-beta30")]
     public class BerriesWanted : RustPlugin
     {
         private const ulong OwnerUserId = 76561199705997204UL;
@@ -1092,9 +1092,41 @@ namespace Oxide.Plugins
             RestoreCrewBrainAndNavigation(cv, bot, target, "RESTORED");
         }
 
+        // Reserved13 marks a BerriesWanted NPC for the optional client-side visual replacement.
+        // Reserved14-16 encode a 3-bit appearance profile. These are networked flags, not gameplay state.
+        private void SetWantedVisualProfile(HumanNPC bot, int profileId)
+        {
+            if (bot == null || bot.IsDestroyed) return;
+
+            profileId = Mathf.Clamp(profileId, 1, 7);
+            BaseEntity.Flags profileMask = BaseEntity.Flags.Reserved13 |
+                                            BaseEntity.Flags.Reserved14 |
+                                            BaseEntity.Flags.Reserved15 |
+                                            BaseEntity.Flags.Reserved16;
+
+            bot.flags &= ~profileMask;
+            bot.flags |= BaseEntity.Flags.Reserved13;
+            if ((profileId & 1) != 0) bot.flags |= BaseEntity.Flags.Reserved14;
+            if ((profileId & 2) != 0) bot.flags |= BaseEntity.Flags.Reserved15;
+            if ((profileId & 4) != 0) bot.flags |= BaseEntity.Flags.Reserved16;
+        }
+
+        // 1=SpecialForces, 2=EnhancedPolice, 3=Sniper, 4=Arctic, 5=Heavy.
+        private int ResolveWantedVisualProfile(HumanNPC bot)
+        {
+            if (bot == null) return 1;
+            string prefab = (bot.ShortPrefabName ?? string.Empty).ToLowerInvariant();
+            if (prefab.Contains("arctic")) return 4;
+            if (prefab.Contains("heavy")) return 5;
+            if (prefab.Contains("oilrig")) return 2;
+            return 1;
+        }
+
         private void RegisterWantedNpc(HumanNPC bot)
         {
             if (bot == null || bot.IsDestroyed || bot.net == null) return;
+            SetWantedVisualProfile(bot, ResolveWantedVisualProfile(bot));
+            bot.SendNetworkUpdateImmediate();
             string key = bot.net.ID.ToString();
             float now = Time.realtimeSinceStartup;
             Vector3 position = bot.transform.position;
@@ -1860,6 +1892,7 @@ namespace Oxide.Plugins
             HumanNPC bot = GameManager.server.CreateEntity(prefab, position, Quaternion.identity) as HumanNPC;
             if (bot == null) return null;
             bot.enableSaving = false;
+            SetWantedVisualProfile(bot, heavy ? 5 : 2);
             bot.Spawn();
             bot.CancelInvoke("CheckStuck");
             RegisterWantedNpc(bot);
@@ -3464,8 +3497,10 @@ namespace Oxide.Plugins
             }
 
             npc.enableSaving = false;
+            SetWantedVisualProfile(npc, 3);
             npc.Spawn();
             npc.CancelInvoke("CheckStuck");
+            npc.SendNetworkUpdateImmediate();
             npc.InitializeHealth(300f, 300f);
 
             var record = new WantedSniper
@@ -4287,6 +4322,7 @@ namespace Oxide.Plugins
                     var bot = GameManager.server.CreateEntity(actualPrefab, seatSpawn, mount.transform.rotation) as HumanNPC;
                     if (bot == null) continue;
 
+                    SetWantedVisualProfile(bot, ResolveWantedVisualProfile(bot));
                     bot.Spawn();
                     // Disable vanilla stuck recovery: it can warp mounted/dismounted crew back to prefab spawn.
                     bot.CancelInvoke("CheckStuck");
@@ -4322,6 +4358,7 @@ namespace Oxide.Plugins
                 (tier == 6 ? _heavySci : (s.Stars >= 4 || tier == 4 ? _rigSci : _roadSci));
             var npc = GameManager.server.CreateEntity(prefab, spawnPosition, roadRotation) as HumanNPC;
             if (npc == null) return;
+            SetWantedVisualProfile(npc, ResolveWantedVisualProfile(npc));
             npc.Spawn();
             // The plugin owns navigation for wanted scientists; vanilla CheckStuck can teleport them to spawn.
             npc.CancelInvoke("CheckStuck");

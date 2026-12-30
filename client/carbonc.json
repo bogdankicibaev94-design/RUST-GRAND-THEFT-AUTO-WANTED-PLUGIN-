@@ -1,0 +1,15 @@
+{
+  "Hooks": {
+    "Rust": [
+      {
+        "HookName": "OnEntitySpawned",
+        "HookParameters": ["__instance"],
+        "ReturnNonNull": false,
+        "PatchType": "BaseNetworkable",
+        "PatchMethod": "ClientSpawn",
+        "PatchReturnType": null,
+        "PatchParameters": []
+      }
+    ]
+  }
+}
