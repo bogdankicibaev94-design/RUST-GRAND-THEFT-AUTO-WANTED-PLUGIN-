@@ -626,7 +626,7 @@ public sealed class MainForm : Form
             strip.ForeColor = UiText;
             ApplyThemeToToolStripItems(strip.Items);
         }
-        else if (parent is Panel or TableLayoutPanel or FlowLayoutPanel or TabPage or GroupBox)
+        else if (parent is Panel or GroupBox)
             parent.BackColor = PanelBg;
         else if (parent is ComboBox or NumericUpDown or TextBoxBase or TreeView or ListBox or ListView)
         {

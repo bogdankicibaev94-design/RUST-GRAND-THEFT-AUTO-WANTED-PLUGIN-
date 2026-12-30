@@ -246,7 +246,7 @@ public sealed class WelcomeForm : Form
             label.ForeColor = label.Text.Contains("EARLY ACCESS", StringComparison.OrdinalIgnoreCase) ? muted : text;
         }
         else if (control == null) return;
-        else if (control is TableLayoutPanel or Panel or FlowLayoutPanel)
+        else if (control is Panel)
         {
             if (control.BackColor != Color.Transparent)
                 control.BackColor = control.Parent == null ? bg : panel;

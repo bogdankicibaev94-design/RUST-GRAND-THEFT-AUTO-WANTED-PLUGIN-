@@ -80,7 +80,9 @@ public sealed class SoftwareViewport : Control
     {
         base.OnPaint(e);
         if (Width < 2 || Height < 2) return;
-        if (_dirty || _frame == null || _frame.Width != Width || _frame.Height != Height)
+        int expectedWidth = Math.Max(1, (int)Math.Round(Width * _renderScale));
+        int expectedHeight = Math.Max(1, (int)Math.Round(Height * _renderScale));
+        if (_dirty || _frame == null || _frame.Width != expectedWidth || _frame.Height != expectedHeight)
             RenderFrame();
         if (_frame != null) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
         using var font = new Font("Segoe UI", 8.5f);
