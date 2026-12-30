@@ -27,61 +27,122 @@ public sealed class WelcomeForm : Form
 
     private void BuildUi()
     {
+        AutoScaleMode = AutoScaleMode.Dpi;
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = BackColor };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 420));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64));
         Controls.Add(root);
-        var left = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(24, 31, 42), Padding = new Padding(34) };
+
+        var left = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4,
+            Padding = new Padding(28, 30, 26, 24), BackColor = Color.FromArgb(24, 31, 42)
+        };
+        left.RowStyles.Add(new RowStyle(SizeType.Absolute, 90));
+        left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.Controls.Add(left, 0, 0);
-        var brand = new BrandMark { Size = new Size(58, 58), Location = new Point(34, 36) };
-        var name = new Label { Text = "X ANIMA", Font = new Font("Segoe UI Semibold", 24f), ForeColor = Color.White, AutoSize = true, Location = new Point(105, 38) };
-        var subtitle = new Label { Text = "3D  •  CHARACTER  •  ANIMATION", Font = new Font("Segoe UI", 8.5f), ForeColor = Color.FromArgb(133, 166, 201), AutoSize = true, Location = new Point(108, 78) };
-        left.Controls.Add(brand); left.Controls.Add(name); left.Controls.Add(subtitle);
-        left.Controls.Add(new Label
-        {
-            Text = "Создавай персонажей.\nОживляй сцены.\nРассказывай истории.",
-            Font = new Font("Segoe UI Semibold", 22f), ForeColor = Color.White, AutoSize = true, Location = new Point(36, 190)
-        });
-        left.Controls.Add(new Label
-        {
-            Text = "Рабочее пространство для 3D-моделей, материалов и анимации.",
-            ForeColor = Color.FromArgb(157, 172, 190), Font = new Font("Segoe UI", 10f), AutoSize = true,
-            MaximumSize = new Size(340, 0), Location = new Point(39, 320)
-        });
-        left.Controls.Add(new Label
-        {
-            Text = "EARLY ACCESS  •  VERSION 0.2.0", ForeColor = Color.FromArgb(112, 141, 174),
-            Font = new Font("Segoe UI Semibold", 8f), AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Bottom,
-            Location = new Point(39, 650)
-        });
 
-        var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(38, 42, 38, 30), BackColor = Color.FromArgb(19, 24, 32) };
+        var brand = new Panel { Dock = DockStyle.Fill, Height = 82, BackColor = Color.Transparent };
+        brand.Controls.Add(new BrandMark { Size = new Size(58, 58), Location = new Point(0, 4) });
+        brand.Controls.Add(new Label { Text = "X ANIMA", Font = new Font("Segoe UI Semibold", 23f), ForeColor = Color.White, AutoSize = true, Location = new Point(72, 4) });
+        brand.Controls.Add(new Label { Text = "3D  •  SCENE  •  ANIMATION", Font = new Font("Segoe UI", 8f), ForeColor = Color.FromArgb(133, 166, 201), AutoSize = true, Location = new Point(76, 43) });
+        left.Controls.Add(brand, 0, 0);
+
+        var slogan = new Label
+        {
+            Text = "Создавай миры.\nОживляй персонажей.\nРассказывай истории.",
+            Dock = DockStyle.Top, AutoSize = true, ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 21f), MaximumSize = new Size(310, 0),
+            Margin = new Padding(0, 28, 0, 22)
+        };
+        left.Controls.Add(slogan, 0, 1);
+
+        var description = new Label
+        {
+            Text = "Рабочее пространство для 3D-сцен, моделей, материалов и анимации. Загружай карты, собирай окружение и ставь кадры.",
+            Dock = DockStyle.Top, AutoSize = true, ForeColor = Color.FromArgb(157, 172, 190),
+            Font = new Font("Segoe UI", 10f), MaximumSize = new Size(305, 0),
+            Margin = new Padding(0, 10, 0, 0)
+        };
+        left.Controls.Add(description, 0, 2);
+        left.Controls.Add(new Label
+        {
+            Text = "EARLY ACCESS  •  VERSION 0.3.0", Dock = DockStyle.Bottom, AutoSize = true,
+            ForeColor = Color.FromArgb(112, 141, 174), Font = new Font("Segoe UI Semibold", 8f),
+            Margin = new Padding(0, 12, 0, 0)
+        }, 0, 3);
+
+        var right = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2,
+            Padding = new Padding(28, 30, 28, 24), BackColor = Color.FromArgb(19, 24, 32)
+        };
+        right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+        right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.Controls.Add(right, 1, 0);
-        right.Controls.Add(new Label { Text = "С чего начнём?", Font = new Font("Segoe UI Semibold", 20f), ForeColor = Color.White, AutoSize = true, Location = new Point(38, 40) });
-        var newButton = MakeActionButton("＋   Новый проект", "Создать стартовую сцену и начать работу", Color.FromArgb(45, 125, 196));
-        newButton.Location = new Point(38, 100); newButton.Size = new Size(285, 76);
-        newButton.Click += (_, _) => RunEditor(null, true, "Untitled Project");
-        var openButton = MakeActionButton("▣   Открыть проект", "Открыть файл .xanima или .berries3d", Color.FromArgb(42, 52, 68));
-        openButton.Location = new Point(38, 188); openButton.Size = new Size(285, 76);
-        openButton.Click += (_, _) => OpenFile(false);
-        var importButton = MakeActionButton("⬡   Импортировать модель", "GLB, glTF, OBJ, FBX или Blender-файл", Color.FromArgb(42, 52, 68));
-        importButton.Location = new Point(38, 276); importButton.Size = new Size(285, 76);
-        importButton.Click += (_, _) => OpenFile(true);
-        var settingsButton = MakeActionButton("⚙   Настройки", "Оформление и параметры проекта", Color.FromArgb(34, 43, 56));
-        settingsButton.Location = new Point(38, 364); settingsButton.Size = new Size(285, 64);
-        settingsButton.Click += (_, _) => OpenSettings();
-        right.Controls.Add(newButton); right.Controls.Add(openButton); right.Controls.Add(importButton); right.Controls.Add(settingsButton);
 
-        right.Controls.Add(new Label { Text = "Недавние проекты", Font = new Font("Segoe UI Semibold", 12f), ForeColor = Color.White, AutoSize = true, Location = new Point(370, 102) });
-        _recent.Location = new Point(370, 140);
-        _recent.Size = new Size(275, 300);
-        _recent.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        var heading = new Label
+        {
+            Text = "С чего начнём?", Font = new Font("Segoe UI Semibold", 20f),
+            ForeColor = Color.White, AutoSize = true, Margin = new Padding(4, 6, 0, 24)
+        };
+        right.Controls.Add(heading, 0, 0);
+        right.SetColumnSpan(heading, 2);
+
+        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Color.Transparent };
+        for (int row = 0; row < 5; row++) actions.RowStyles.Add(new RowStyle(SizeType.Percent, row == 3 || row == 4 ? 12 : 19));
+        right.Controls.Add(actions, 0, 1);
+
+        var newButton = MakeActionButton("＋   Новый проект", "Создать стартовую сцену и начать работу", Color.FromArgb(45, 125, 196));
+        newButton.Dock = DockStyle.Fill;
+        newButton.Click += (_, _) => RunEditor(null, true, "Untitled Project");
+        actions.Controls.Add(newButton, 0, 0);
+
+        var openButton = MakeActionButton("▣   Открыть проект", "Открыть файл .xanima или .berries3d", Color.FromArgb(42, 52, 68));
+        openButton.Dock = DockStyle.Fill;
+        openButton.Click += (_, _) => OpenFile(false);
+        actions.Controls.Add(openButton, 0, 1);
+
+        var importButton = MakeActionButton("⬡   Импорт карты / модели", "Rust .map, GLB, glTF, OBJ, FBX или Blender", Color.FromArgb(42, 52, 68));
+        importButton.Dock = DockStyle.Fill;
+        importButton.Click += (_, _) => OpenFile(true);
+        actions.Controls.Add(importButton, 0, 2);
+
+        var settingsButton = MakeActionButton("⚙   Настройки", "Оформление и параметры проекта", Color.FromArgb(34, 43, 56));
+        settingsButton.Dock = DockStyle.Fill;
+        settingsButton.Click += (_, _) => OpenSettings();
+        actions.Controls.Add(settingsButton, 0, 3);
+
+        var updateButton = MakeActionButton("↻   Проверить обновления", "Скачать новую версию без переустановки", Color.FromArgb(34, 43, 56));
+        updateButton.Dock = DockStyle.Fill;
+        updateButton.Click += async (_, _) => await UpdateManager.CheckAndOfferAsync(this);
+        actions.Controls.Add(updateButton, 0, 4);
+
+        var recentPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(20, 2, 0, 0), BackColor = Color.Transparent };
+        recentPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        recentPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        recentPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        right.Controls.Add(recentPanel, 1, 1);
+
+        recentPanel.Controls.Add(new Label
+        {
+            Text = "Недавние проекты", Font = new Font("Segoe UI Semibold", 12f),
+            ForeColor = Color.White, AutoSize = true, Margin = new Padding(0, 5, 0, 12)
+        }, 0, 0);
+        _recent.Dock = DockStyle.Fill;
+        _recent.Margin = Padding.Empty;
         _recent.DoubleClick += (_, _) => OpenRecent();
-        _recent.DrawMode = DrawMode.OwnerDrawFixed; _recent.ItemHeight = 42;
+        _recent.DrawMode = DrawMode.OwnerDrawFixed;
+        _recent.ItemHeight = 48;
         _recent.DrawItem += DrawRecentItem;
-        right.Controls.Add(_recent);
-        _recentHint.Location = new Point(370, 450); right.Controls.Add(_recentHint);
-        right.Controls.Add(new Label { Text = "A SMALL STUDIO FOR BIG IDEAS", ForeColor = Color.FromArgb(105, 124, 147), Font = new Font("Segoe UI Semibold", 8f), AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Bottom, Location = new Point(40, 625) });
+        recentPanel.Controls.Add(_recent, 0, 1);
+        _recentHint.Dock = DockStyle.Top;
+        _recentHint.Margin = new Padding(0, 10, 0, 0);
+        recentPanel.Controls.Add(_recentHint, 0, 2);
     }
 
     private Button MakeActionButton(string title, string subtitle, Color color)
@@ -113,8 +174,11 @@ public sealed class WelcomeForm : Form
         using var subtitleBrush = new SolidBrush(Color.FromArgb(143, 162, 184));
         using var titleFont = new Font("Segoe UI Semibold", 9f);
         using var subtitleFont = new Font("Segoe UI", 7.5f);
-        e.Graphics.DrawString(lines.ElementAtOrDefault(0) ?? "", titleFont, titleBrush, e.Bounds.Left + 8, e.Bounds.Top + 5);
-        e.Graphics.DrawString(lines.ElementAtOrDefault(1) ?? "", subtitleFont, subtitleBrush, e.Bounds.Left + 8, e.Bounds.Top + 23);
+        using var format = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+        var titleRect = new RectangleF(e.Bounds.Left + 8, e.Bounds.Top + 4, Math.Max(0, e.Bounds.Width - 16), 18);
+        var pathRect = new RectangleF(e.Bounds.Left + 8, e.Bounds.Top + 24, Math.Max(0, e.Bounds.Width - 16), 17);
+        e.Graphics.DrawString(lines.ElementAtOrDefault(0) ?? "", titleFont, titleBrush, titleRect, format);
+        e.Graphics.DrawString(lines.ElementAtOrDefault(1) ?? "", subtitleFont, subtitleBrush, pathRect, format);
         if ((e.State & DrawItemState.Selected) != 0)
         {
             using var pen = new Pen(Color.FromArgb(65, 137, 200));
@@ -134,7 +198,7 @@ public sealed class WelcomeForm : Form
         {
             Title = import ? "Импортировать 3D-модель" : "Открыть проект",
             Filter = import
-                ? "3D-файлы|*.glb;*.gltf;*.obj;*.fbx;*.blend|Все файлы|*.*"
+                ? "Карты Rust и 3D-файлы|*.map;*.glb;*.gltf;*.obj;*.fbx;*.blend|Карта Rust|*.map|3D-модели|*.glb;*.gltf;*.obj;*.fbx;*.blend|Все файлы|*.*"
                 : "Проекты X Anima|*.xanima;*.berries3d|Все поддерживаемые модели|*.xanima;*.berries3d;*.glb;*.gltf;*.obj;*.fbx;*.blend|Все файлы|*.*"
         };
         if (dialog.ShowDialog(this) == DialogResult.OK) RunEditor(dialog.FileName, false, null);

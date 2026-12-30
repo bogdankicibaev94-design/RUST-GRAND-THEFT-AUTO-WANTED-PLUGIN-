@@ -1,5 +1,5 @@
 #define MyAppName "X Anima"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "0.3.0"
 #define MyAppPublisher "Hyper X"
 #define MyAppExeName "XAnima.exe"
 
@@ -14,6 +14,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
+SetupIconFile=..\brand\x-anima.ico
 OutputDir=..\artifacts
 OutputBaseFilename=XAnima-Setup-{#MyAppVersion}-x64
 Compression=lzma2/ultra64
@@ -25,7 +26,7 @@ CloseApplications=yes
 RestartApplications=no
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
-VersionInfoVersion=0.2.0.0
+VersionInfoVersion=0.3.0.0
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 VersionInfoCompany={#MyAppPublisher}

@@ -85,7 +85,7 @@ public sealed class SoftwareViewport : Control
         if (_frame != null) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
         using var font = new Font("Segoe UI", 8.5f);
         using var brush = new SolidBrush(Color.FromArgb(190, 195, 205));
-        e.Graphics.DrawString("ЛКМ — вращение   ПКМ — перемещение   Колесо — масштаб", font, brush, 12, Height - 25);
+        e.Graphics.DrawString("ЛКМ — вращение   ПКМ/СКМ — панорама   Колесо — масштаб   Ctrl+F — вписать", font, brush, 12, Height - 25);
         if (_scene != null)
         {
             string stats = $"Объектов: {_scene.Objects.Count}   Треугольников: {_scene.TriangleCount:N0}";
@@ -115,7 +115,7 @@ public sealed class SoftwareViewport : Control
         {
             int y = i / width;
             float t = y / (float)Math.Max(1, height - 1);
-            int r = (int)(32 - 10 * t), g = (int)(36 - 10 * t), b = (int)(44 - 10 * t);
+            int r = (int)(52 - 14 * t), g = (int)(62 - 16 * t), b = (int)(76 - 18 * t);
             pixels[i] = unchecked((int)0xFF000000) | (r << 16) | (g << 8) | b;
             depth[i] = float.PositiveInfinity;
         }
@@ -293,7 +293,7 @@ public sealed class SoftwareViewport : Control
                 Vector3 n = a.Normal * wa + b.Normal * wb + c.Normal * wc;
                 n = n.LengthSquared() > 0.0001f ? Vector3.Normalize(n) : Vector3.UnitY;
                 float diffuse = Math.Abs(Vector3.Dot(n, light));
-                float illumination = 0.30f + diffuse * 0.70f;
+                float illumination = 0.52f + diffuse * 0.48f;
                 float rough = Math.Clamp(material.Roughness, 0.02f, 1f);
                 float highlight = (1f - rough) * 0.10f;
                 r = Math.Clamp(r * illumination + highlight, 0, 1);
@@ -363,8 +363,8 @@ public sealed class SoftwareViewport : Control
         _lastMouse = e.Location;
         if (_dragOrbit)
         {
-            _yaw += dx * 0.008f;
-            _pitch = Math.Clamp(_pitch + dy * 0.008f, -1.50f, 1.50f);
+            _yaw += dx * 0.006f;
+            _pitch = Math.Clamp(_pitch + dy * 0.006f, -1.50f, 1.50f);
             InvalidateFrame(); ViewChanged?.Invoke(this, EventArgs.Empty);
         }
         else if (_dragPan)

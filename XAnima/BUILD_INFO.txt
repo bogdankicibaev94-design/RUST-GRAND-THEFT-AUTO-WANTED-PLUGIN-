@@ -1,5 +1,5 @@
 Product: X Anima
-Version: 0.2.0
+Version: 0.3.0
 Project: XAnima/src/BerriesStudio/BerriesStudio.csproj
 Framework: .NET 8 Windows Forms
 Target: win-x64 self-contained
@@ -7,6 +7,9 @@ Startup: WelcomeForm -> MainForm
 Project format: .xanima (legacy .berries3d import supported)
 First animation system: object transform keyframes (position, rotation, scale), clip duration/FPS, linear interpolation, playback and timeline key markers
 Storage: %LOCALAPPDATA%\XAnima\settings.json and %LOCALAPPDATA%\XAnima\Autosaves
-Important: skeletal animation/IK/skin weights are not implemented in 0.2.0; CPU software viewport remains a performance limitation.
+Important: skeletal animation/IK/skin weights are not implemented in 0.3.0; CPU software viewport remains a performance limitation.
 Build: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-XAnima.ps1
 Installer: root Install-XAnima.ps1
+
+Rust .map import: terrain mesh, surface texture, water masks, roads, rails, rivers and monument prefab markers.
+In-app updater: GitHub Release package download, SHA256 validation, staged replacement and rollback backup.

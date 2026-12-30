@@ -1,4 +1,4 @@
-name: X Anima Windows Installer
+name: X Anima Windows Build and Release
 
 on:
   workflow_dispatch:
@@ -15,13 +15,13 @@ permissions:
   contents: write
 
 jobs:
-  build-installer:
+  build:
     runs-on: windows-latest
     steps:
-      - name: Checkout source
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up .NET 8
+      - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
@@ -29,44 +29,77 @@ jobs:
       - name: Publish self-contained Windows x64 app
         shell: pwsh
         run: |
-          dotnet publish XAnima/src/BerriesStudio/BerriesStudio.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:EnableWindowsTargeting=true --output XAnima/publish
-          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed: $LASTEXITCODE" }
-          if (-not (Test-Path "XAnima/publish/XAnima.exe")) { throw "XAnima.exe was not produced." }
+          dotnet publish XAnima/src/BerriesStudio/BerriesStudio.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:EnableWindowsTargeting=true -o XAnima/publish
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path "XAnima/publish/XAnima.exe")) { throw "XAnima.exe was not published." }
+
+      - name: Package in-app update
+        shell: pwsh
+        run: |
+          $version = "0.3.0"
+          New-Item -ItemType Directory -Path "XAnima/artifacts" -Force | Out-Null
+          $package = "XAnima/artifacts/XAnima-Update-$version-win-x64.zip"
+          if (Test-Path $package) { Remove-Item $package -Force }
+          Compress-Archive -Path "XAnima/publish/*" -DestinationPath $package -CompressionLevel Optimal
+          $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash
+          Set-Content -LiteralPath "$package.sha256" -Value $hash -Encoding ascii -NoNewline
+          Write-Host "Update package: $package"
+          Write-Host "SHA256: $hash"
 
       - name: Install Inno Setup
         shell: pwsh
         run: |
-          choco install innosetup --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed: $LASTEXITCODE" }
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed." }
 
       - name: Build native Windows installer
         shell: pwsh
         run: |
-          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $iscc)) { $iscc = 'C:\Program Files\Inno Setup 6\ISCC.exe' }
-          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found." }
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) { throw "ISCC.exe was not found: $iscc" }
           & $iscc "XAnima/installer/XAnima.iss"
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
-          $setup = Get-ChildItem "XAnima/artifacts/XAnima-Setup-*-x64.exe" | Select-Object -First 1
-          if (-not $setup) { throw "Installer EXE was not created." }
-          Get-FileHash $setup.FullName -Algorithm SHA256 | Format-List | Out-String | Tee-Object -FilePath "XAnima/artifacts/SHA256.txt"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path "XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe")) { throw "The installer output is missing." }
 
-      - name: Upload installer for workflow runs
+      - name: Create installer checksum
+        shell: pwsh
+        run: |
+          $installer = "XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe"
+          $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
+          Set-Content -LiteralPath "XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe.sha256" -Value $hash -Encoding ascii -NoNewline
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: XAnima-Windows-Installer
+          name: XAnima-Windows-0.3.0
           path: |
-            XAnima/artifacts/XAnima-Setup-*-x64.exe
-            XAnima/artifacts/SHA256.txt
+            XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe
+            XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe.sha256
+            XAnima/artifacts/XAnima-Update-0.3.0-win-x64.zip
+            XAnima/artifacts/XAnima-Update-0.3.0-win-x64.zip.sha256
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish installer to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/xanima-v')
-        uses: softprops/action-gh-release@v2
+      - name: Publish GitHub Release for in-app updates
+        if: github.ref == 'refs/heads/studio/x-anima' || startsWith(github.ref, 'refs/tags/xanima-v')
+        uses: softprops/action-gh-release@v3
         with:
-          name: X Anima \${{ github.ref_name }}
-          generate_release_notes: true
+          tag_name: xanima-v0.3.0
+          target_commitish: ${{ github.sha }}
+          name: X Anima v0.3.0
+          body: |
+            X Anima 0.3.0
+
+            - Native Rust .map import: terrain, surface layers, water, roads, rails, rivers and monument markers.
+            - In-app updates with SHA256 verification and rollback backup.
+            - Improved navigation selection, viewport lighting and responsive toolbar.
+          draft: false
+          prerelease: false
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
           files: |
-            XAnima/artifacts/XAnima-Setup-*-x64.exe
-            XAnima/artifacts/SHA256.txt
+            XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe
+            XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe.sha256
+            XAnima/artifacts/XAnima-Update-0.3.0-win-x64.zip
+            XAnima/artifacts/XAnima-Update-0.3.0-win-x64.zip.sha256

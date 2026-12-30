@@ -35,6 +35,7 @@ public sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _autoSaveTimer = new();
     private AnimationClip? _activeClip;
     private readonly TabControl _rightTabs = new();
+    private readonly Dictionary<string, Button> _navigationButtons = new(StringComparer.OrdinalIgnoreCase);
     private bool _updatingControls;
 
     private static Color Bg = Color.FromArgb(19, 24, 32);
@@ -54,7 +55,8 @@ public sealed class MainForm : Form
         _createNewProject = createNewProject;
         _projectName = projectName;
         ApplySavedTheme();
-        Text = "X Anima 0.2.0 — 3D & Animation Studio";
+        Text = "X Anima 0.3.0 — 3D & Animation Studio";
+        AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(1120, 720);
         Size = new Size(1480, 920);
@@ -135,7 +137,7 @@ public sealed class MainForm : Form
         var status = new StatusStrip { Dock = DockStyle.Bottom, BackColor = PanelBg, ForeColor = Muted, SizingGrip = false };
         status.Items.Add(_status);
         status.Items.Add(new ToolStripStatusLabel { Spring = true });
-        status.Items.Add(new ToolStripStatusLabel("X ANIMA  •  v0.2.0") { ForeColor = Color.FromArgb(95, 165, 225) });
+        status.Items.Add(new ToolStripStatusLabel("X ANIMA  •  v0.3.0") { ForeColor = Color.FromArgb(95, 165, 225) });
         root.Controls.Add(status, 0, 2);
     }
 
@@ -145,6 +147,7 @@ public sealed class MainForm : Form
         var file = new ToolStripMenuItem("Файл");
         file.DropDownItems.Add(new ToolStripMenuItem("Новый проект", null, (_, _) => StartNewProject()) { ShortcutKeys = Keys.Control | Keys.N });
         file.DropDownItems.Add(new ToolStripMenuItem("Открыть модель / проект…", null, (_, _) => OpenScene()) { ShortcutKeys = Keys.Control | Keys.O });
+        file.DropDownItems.Add(new ToolStripMenuItem("Импортировать карту Rust (.map)…", null, (_, _) => ImportRustMap()));
         file.DropDownItems.Add(new ToolStripMenuItem("Сохранить проект", null, (_, _) => SaveProject(false)) { ShortcutKeys = Keys.Control | Keys.S });
         file.DropDownItems.Add("Сохранить проект как…", null, (_, _) => SaveProject(true));
         file.DropDownItems.Add(new ToolStripSeparator());
@@ -167,25 +170,58 @@ public sealed class MainForm : Form
         animation.DropDownItems.Add("Удалить ключевой кадр", null, (_, _) => DeleteAnimationKeyframe());
         animation.DropDownItems.Add("Новый клип", null, (_, _) => AddAnimationClip());
         var help = new ToolStripMenuItem("Справка");
-        help.DropDownItems.Add("О X Anima", null, (_, _) => MessageBox.Show(this, "X Anima 0.2.0\n3D Character & Animation Studio", "О программе", MessageBoxButtons.OK, MessageBoxIcon.Information));
+        help.DropDownItems.Add("Проверить обновления…", null, async (_, _) => await UpdateManager.CheckAndOfferAsync(this));
+        help.DropDownItems.Add(new ToolStripSeparator());
+        help.DropDownItems.Add("О X Anima", null, (_, _) => MessageBox.Show(this, "X Anima 0.3.0\n3D Scene & Animation Studio", "О программе", MessageBoxButtons.OK, MessageBoxIcon.Information));
         menu.Items.AddRange(new ToolStripItem[] { file, edit, view, animation, help });
         return menu;
     }
 
     private Control BuildToolbar()
     {
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(8, 3, 8, 8), BackColor = PanelBg, FlowDirection = FlowDirection.LeftToRight };
-        bar.Controls.Add(MakeButton("Home", () => { _rightTabs.SelectedIndex = 0; _viewport.FitScene(); }, Accent));
-        bar.Controls.Add(MakeButton("Model", () => _rightTabs.SelectedIndex = 0));
-        bar.Controls.Add(MakeButton("Materials", () => _rightTabs.SelectedIndex = 1));
-        bar.Controls.Add(MakeButton("UV & Texture", () => _rightTabs.SelectedIndex = 2));
-        bar.Controls.Add(MakeButton("Animation", () => { _timeline.Focus(); SetStatus("Выбери объект, кадр и нажми + Key."); }));
-        bar.Controls.Add(MakeButton("Render", () => SetStatus("Рендер-модуль будет добавлен отдельным этапом.")));
+        var bar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, WrapContents = true, AutoScroll = true,
+            Padding = new Padding(8, 3, 8, 7), BackColor = PanelBg,
+            FlowDirection = FlowDirection.LeftToRight, Margin = Padding.Empty
+        };
+        _navigationButtons.Clear();
+        AddNavigationButton(bar, "Home", () => { _rightTabs.SelectedIndex = 0; _viewport.FitScene(); });
+        AddNavigationButton(bar, "Materials", () => _rightTabs.SelectedIndex = 1);
+        AddNavigationButton(bar, "UV & Texture", () => _rightTabs.SelectedIndex = 2);
+        AddNavigationButton(bar, "Animation", () => { _timeline.Focus(); SetStatus("Выбери объект, кадр и нажми + Key."); });
+        AddNavigationButton(bar, "Render", () => SetStatus("Панель рендера будет расширена в следующем этапе."));
         bar.Controls.Add(new Panel { Width = 1, Height = 28, BackColor = Color.FromArgb(70, 82, 98), Margin = new Padding(8, 4, 8, 0) });
-        bar.Controls.Add(MakeButton("Open", OpenScene));
-        bar.Controls.Add(MakeButton("Save", () => SaveProject(false)));
-        bar.Controls.Add(MakeButton("Settings", OpenSettings));
+        AddNavigationButton(bar, "Open", OpenScene);
+        AddNavigationButton(bar, "Save", () => SaveProject(false));
+        AddNavigationButton(bar, "Update", async () => await UpdateManager.CheckAndOfferAsync(this));
+        AddNavigationButton(bar, "Settings", OpenSettings);
+        SetActiveNavigation("Home");
         return bar;
+    }
+
+    private void AddNavigationButton(FlowLayoutPanel bar, string key, Action action)
+    {
+        var button = MakeButton(key, () =>
+        {
+            action();
+            SetActiveNavigation(key);
+        });
+        button.AutoSize = false;
+        button.Size = new Size(key == "UV & Texture" ? 112 : 94, 33);
+        button.Margin = new Padding(3);
+        _navigationButtons[key] = button;
+        bar.Controls.Add(button);
+    }
+
+    private void SetActiveNavigation(string key)
+    {
+        foreach (var pair in _navigationButtons)
+        {
+            bool active = pair.Key.Equals(key, StringComparison.OrdinalIgnoreCase);
+            pair.Value.BackColor = active ? Accent : Panel2;
+            pair.Value.FlatAppearance.BorderColor = active ? Color.FromArgb(108, 175, 232) : Color.FromArgb(70, 75, 86);
+        }
     }
 
     private Control BuildObjectPanel()
@@ -238,6 +274,11 @@ public sealed class MainForm : Form
         _rightTabs.Controls.Add(BuildObjectTab());
         _rightTabs.Controls.Add(BuildMaterialTab());
         _rightTabs.Controls.Add(BuildTextureTab());
+        _rightTabs.SelectedIndexChanged += (_, _) =>
+        {
+            string key = _rightTabs.SelectedIndex switch { 1 => "Materials", 2 => "UV & Texture", _ => "Home" };
+            SetActiveNavigation(key);
+        };
         panel.Controls.Add(_rightTabs);
         panel.Controls.Add(title);
         return panel;
@@ -331,7 +372,7 @@ public sealed class MainForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, Height = 38, WrapContents = false, BackColor = PanelBg };
+        var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, Height = 38, WrapContents = true, AutoScroll = true, BackColor = PanelBg };
         _brushColorButton.Text = "Цвет кисти"; StyleButton(_brushColorButton, Panel2); _brushColorButton.Click += (_, _) => ChooseBrushColor();
         controls.Controls.Add(_brushColorButton);
         controls.Controls.Add(new Label { Text = "Размер", ForeColor = Muted, AutoSize = true, Padding = new Padding(4, 8, 0, 0) });
@@ -343,7 +384,7 @@ public sealed class MainForm : Form
         _textureCanvas.Dock = DockStyle.Fill;
         _textureCanvas.BrushSize = (int)_brushSize.Value;
         _textureCanvas.TextureModified += (_, _) => _viewport.InvalidateTexture();
-        var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, Height = 38, WrapContents = false, BackColor = PanelBg };
+        var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, Height = 38, WrapContents = true, AutoScroll = true, BackColor = PanelBg };
         bottom.Controls.Add(MakeButton("Открыть PNG", LoadTexture, Accent));
         bottom.Controls.Add(MakeButton("Сохранить PNG", SaveTexture));
         layout.Controls.Add(controls, 0, 0);
@@ -359,7 +400,18 @@ public sealed class MainForm : Form
         using var dialog = new OpenFileDialog
         {
             Title = "Открыть 3D-модель или проект X Anima",
-            Filter = "Поддерживаемые файлы|*.xanima;*.berries3d;*.glb;*.gltf;*.obj;*.blend;*.fbx|Проект X Anima|*.xanima|Старый проект Berries Studio|*.berries3d|GLB|*.glb|glTF|*.gltf|Wavefront OBJ|*.obj|Blender Project|*.blend|Autodesk FBX|*.fbx|Все файлы|*.*"
+            Filter = "Поддерживаемые файлы|*.map;*.xanima;*.berries3d;*.glb;*.gltf;*.obj;*.blend;*.fbx|Карта Rust|*.map|Проект X Anima|*.xanima|Старый проект Berries Studio|*.berries3d|GLB|*.glb|glTF|*.gltf|Wavefront OBJ|*.obj|Blender Project|*.blend|Autodesk FBX|*.fbx|Все файлы|*.*"
+        };
+        if (dialog.ShowDialog(this) == DialogResult.OK) LoadSceneFromPath(dialog.FileName);
+    }
+
+    private void ImportRustMap()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Импортировать карту Rust",
+            Filter = "Rust world map (*.map)|*.map|Все файлы|*.*",
+            CheckFileExists = true
         };
         if (dialog.ShowDialog(this) == DialogResult.OK) LoadSceneFromPath(dialog.FileName);
     }
@@ -370,7 +422,8 @@ public sealed class MainForm : Form
         {
             Cursor = Cursors.WaitCursor;
             SceneData loaded;
-            if (Path.GetExtension(path).Equals(".berries3d", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".xanima", StringComparison.OrdinalIgnoreCase)) loaded = SceneExporter.OpenProject(path);
+            if (Path.GetExtension(path).Equals(".map", StringComparison.OrdinalIgnoreCase)) loaded = RustMapImporter.Import(path);
+            else if (Path.GetExtension(path).Equals(".berries3d", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".xanima", StringComparison.OrdinalIgnoreCase)) loaded = SceneExporter.OpenProject(path);
             else if (Path.GetExtension(path).Equals(".blend", StringComparison.OrdinalIgnoreCase))
             {
                 string converted = BlenderBridge.ConvertBlendToGlb(path);
@@ -778,9 +831,9 @@ public sealed class MainForm : Form
                     _objectTree.Nodes.Add(node);
                 }
                 if (_objectTree.Nodes.Count > 0) _objectTree.SelectedNode = _objectTree.Nodes[0];
-                Text = $"{_scene.DisplayName} — X Anima 0.2.0";
+                Text = $"{_scene.DisplayName} — X Anima 0.3.0";
             }
-            else Text = "X Anima 0.2.0 — 3D & Animation Studio";
+            else Text = "X Anima 0.3.0 — 3D & Animation Studio";
             _objectTree.EndUpdate();
             _viewport.SetScene(_scene);
             _timeline.SetScene(_scene);
@@ -874,7 +927,7 @@ public sealed class MainForm : Form
         if (keyData == (Keys.Control | Keys.O)) { OpenScene(); return true; }
         if (keyData == (Keys.Control | Keys.K)) { AddAnimationKeyframe(); return true; }
         if (keyData == (Keys.Control | Keys.S)) { SaveProject(false); return true; }
-        if (keyData == Keys.F) { _viewport.FitScene(); return true; }
+        if (keyData == Keys.F || keyData == (Keys.Control | Keys.F)) { _viewport.FitScene(); return true; }
         return base.ProcessCmdKey(ref msg, keyData);
     }
 

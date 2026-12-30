@@ -16,6 +16,7 @@ public sealed class SettingsForm : Form
     {
         _settings = settings;
         Text = "X Anima — Настройки";
+        AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false; MinimizeBox = false;

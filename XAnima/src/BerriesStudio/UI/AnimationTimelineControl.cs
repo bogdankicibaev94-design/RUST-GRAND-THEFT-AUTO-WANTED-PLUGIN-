@@ -35,7 +35,7 @@ public sealed class AnimationTimelineControl : UserControl
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(6, 4, 6, 4), BackColor = BackColor };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, BackColor = BackColor, Margin = Padding.Empty };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, AutoScroll = true, FlowDirection = FlowDirection.LeftToRight, BackColor = BackColor, Margin = Padding.Empty };
         bar.Controls.Add(MakeLabel("ANIMATION TIMELINE"));
         bar.Controls.Add(MakeLabel("Frame")); StyleNumeric(_frame); bar.Controls.Add(_frame);
         bar.Controls.Add(MakeLabel("Duration")); StyleNumeric(_duration); bar.Controls.Add(_duration);
