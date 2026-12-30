@@ -70,7 +70,7 @@ public sealed class WelcomeForm : Form
         left.Controls.Add(description, 0, 2);
         left.Controls.Add(new Label
         {
-            Text = "EARLY ACCESS  •  VERSION 0.3.0", Dock = DockStyle.Bottom, AutoSize = true,
+            Text = "EARLY ACCESS  •  VERSION 0.4.0", Dock = DockStyle.Bottom, AutoSize = true,
             ForeColor = Color.FromArgb(112, 141, 174), Font = new Font("Segoe UI Semibold", 8f),
             Margin = new Padding(0, 12, 0, 0)
         }, 0, 3);
@@ -94,8 +94,8 @@ public sealed class WelcomeForm : Form
         right.Controls.Add(heading, 0, 0);
         right.SetColumnSpan(heading, 2);
 
-        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Color.Transparent };
-        for (int row = 0; row < 5; row++) actions.RowStyles.Add(new RowStyle(SizeType.Percent, row == 3 || row == 4 ? 12 : 19));
+        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Color.Transparent };
+        for (int row = 0; row < 6; row++) actions.RowStyles.Add(new RowStyle(SizeType.Percent, 16.66f));
         right.Controls.Add(actions, 0, 1);
 
         var newButton = MakeActionButton("＋   Новый проект", "Создать стартовую сцену и начать работу", Color.FromArgb(45, 125, 196));
@@ -113,15 +113,20 @@ public sealed class WelcomeForm : Form
         importButton.Click += (_, _) => OpenFile(true);
         actions.Controls.Add(importButton, 0, 2);
 
+        var unitButton = MakeActionButton("◉   UNIT_01 — Тестовая анимация", "Открыть готовую сцену с анимацией поднятия руки", Color.FromArgb(34, 73, 107));
+        unitButton.Dock = DockStyle.Fill;
+        unitButton.Click += (_, _) => RunEditor(null, false, "UNIT_01", true);
+        actions.Controls.Add(unitButton, 0, 3);
+
         var settingsButton = MakeActionButton("⚙   Настройки", "Оформление и параметры проекта", Color.FromArgb(34, 43, 56));
         settingsButton.Dock = DockStyle.Fill;
         settingsButton.Click += (_, _) => OpenSettings();
-        actions.Controls.Add(settingsButton, 0, 3);
+        actions.Controls.Add(settingsButton, 0, 4);
 
         var updateButton = MakeActionButton("↻   Проверить обновления", "Скачать новую версию без переустановки", Color.FromArgb(34, 43, 56));
         updateButton.Dock = DockStyle.Fill;
         updateButton.Click += async (_, _) => await UpdateManager.CheckAndOfferAsync(this);
-        actions.Controls.Add(updateButton, 0, 4);
+        actions.Controls.Add(updateButton, 0, 5);
 
         var recentPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(20, 2, 0, 0), BackColor = Color.Transparent };
         recentPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -171,8 +176,9 @@ public sealed class WelcomeForm : Form
         e.DrawBackground();
         if (e.Index < 0 || e.Index >= _recent.Items.Count) return;
         string[] lines = _recent.Items[e.Index]?.ToString()?.Split(Environment.NewLine) ?? Array.Empty<string>();
-        using var titleBrush = new SolidBrush(Color.White);
-        using var subtitleBrush = new SolidBrush(Color.FromArgb(143, 162, 184));
+        bool dark = _settings.Theme != "Light";
+        using var titleBrush = new SolidBrush(dark ? Color.White : Color.FromArgb(31, 41, 55));
+        using var subtitleBrush = new SolidBrush(dark ? Color.FromArgb(143, 162, 184) : Color.FromArgb(95, 110, 128));
         using var titleFont = new Font("Segoe UI Semibold", 9f);
         using var subtitleFont = new Font("Segoe UI", 7.5f);
         using var format = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
@@ -255,12 +261,12 @@ public sealed class WelcomeForm : Form
             ApplyWelcomeThemeToControl(child, bg, panel, surface, text, muted);
     }
 
-    private void RunEditor(string? file, bool newProject, string? projectName)
+    private void RunEditor(string? file, bool newProject, string? projectName, bool unitTest = false)
     {
         Hide();
         try
         {
-            using var editor = new MainForm(file, newProject, projectName);
+            using var editor = new MainForm(file, newProject, projectName, unitTest);
             editor.ShowDialog(this);
         }
         finally

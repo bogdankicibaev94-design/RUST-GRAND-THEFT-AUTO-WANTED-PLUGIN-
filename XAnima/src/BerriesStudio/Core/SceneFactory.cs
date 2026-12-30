@@ -50,8 +50,8 @@ public static class SceneFactory
 
         AddBox(scene, "UNIT_01 / Torso", Vector3.Zero, new Vector3(0, 1.48f, 0), new Vector3(0.82f, 1.12f, 0.42f), 0);
         AddBox(scene, "UNIT_01 / Chest Plate", Vector3.Zero, new Vector3(0, 1.62f, 0.225f), new Vector3(0.56f, 0.48f, 0.08f), 1);
-        AddBox(scene, "UNIT_01 / Head", Vector3.Zero, new Vector3(0, 2.37f, 0), new Vector3(0.48f, 0.54f, 0.44f), 1);
-        AddBox(scene, "UNIT_01 / Visor", Vector3.Zero, new Vector3(0, 2.40f, 0.228f), new Vector3(0.35f, 0.22f, 0.035f), 2);
+        AddBox(scene, "UNIT_01 / Head", new Vector3(0, 2.37f, 0), Vector3.Zero, new Vector3(0.48f, 0.54f, 0.44f), 1);
+        AddBox(scene, "UNIT_01 / Visor", new Vector3(0, 2.37f, 0), new Vector3(0, 0.03f, 0.228f), new Vector3(0.35f, 0.22f, 0.035f), 2);
         // Limbs are separate poseable proxy parts, with geometry offset from the joint pivot.
         AddBox(scene, "UNIT_01 / Left Arm", new Vector3(-0.49f, 1.98f, 0), new Vector3(0, -0.43f, 0), new Vector3(0.27f, 0.86f, 0.30f), 0);
         AddBox(scene, "UNIT_01 / Right Arm", new Vector3(0.49f, 1.98f, 0), new Vector3(0, -0.43f, 0), new Vector3(0.27f, 0.86f, 0.30f), 0);
@@ -81,18 +81,19 @@ public static class SceneFactory
         }
 
         int headIndex = scene.Objects.FindIndex(o => o.Name == "UNIT_01 / Head");
-        if (headIndex >= 0)
+        int visorIndex = scene.Objects.FindIndex(o => o.Name == "UNIT_01 / Visor");
+        foreach (int partIndex in new[] { headIndex, visorIndex }.Where(i => i >= 0))
         {
-            var head = scene.Objects[headIndex];
+            var part = scene.Objects[partIndex];
             foreach (var (frame, angle) in new (int Frame, float Angle)[]
             {
                 (0, 0f), (24, -8f), (48, 6f), (72, 0f), (90, 0f)
             })
             {
-                head.RotationDegrees = new Vector3(0, angle, 0);
-                clip.AddOrReplaceKeyframe(headIndex, head, frame);
+                part.RotationDegrees = new Vector3(0, angle, 0);
+                clip.AddOrReplaceKeyframe(partIndex, part, frame);
             }
-            head.RotationDegrees = Vector3.Zero;
+            part.RotationDegrees = Vector3.Zero;
         }
         scene.Animations.Add(clip);
         return scene;
