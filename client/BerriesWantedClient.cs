@@ -115,6 +115,15 @@ public class BerriesWantedClient : CarbonClientPlugin
                 return;
             }
 
+            // The original Rust NPC Animator drives the native skeleton.
+            // A second Animator on the replacement prefab would compete with it.
+            Animator[] replacementAnimators = instance.GetComponentsInChildren<Animator>(true);
+            for (int i = 0; i < replacementAnimators.Length; i++)
+            {
+                if (replacementAnimators[i] != null)
+                    replacementAnimators[i].enabled = false;
+            }
+
             bool[] nativeEnabled = new bool[nativeRenderers.Length];
             for (int i = 0; i < nativeRenderers.Length; i++)
             {
