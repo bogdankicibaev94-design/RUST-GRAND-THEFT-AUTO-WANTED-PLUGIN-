@@ -17,37 +17,172 @@ function Say([string]$Text, [string]$Kind = "INFO") {
 
 function Get-SteamLibraries {
     $roots = New-Object System.Collections.Generic.List[string]
-    foreach ($key in @("HKCU:\Software\Valve\Steam", "HKLM:\SOFTWARE\WOW6432Node\Valve\Steam", "HKLM:\SOFTWARE\Valve\Steam")) {
+
+    foreach ($key in @(
+        "HKCU:\Software\Valve\Steam",
+        "HKLM:\SOFTWARE\WOW6432Node\Valve\Steam",
+        "HKLM:\SOFTWARE\Valve\Steam"
+    )) {
         try {
             $entry = Get-ItemProperty -Path $key -ErrorAction Stop
             foreach ($name in @("SteamPath", "InstallPath")) {
-                $value = $entry.$name
-                if ($value -and (Test-Path $value)) { $roots.Add((Get-Item $value).FullName) }
+                $value = [string]$entry.$name
+                if ($value) {
+                    $value = $value -replace '/', '\'
+                    if (Test-Path -LiteralPath $value) {
+                        $roots.Add((Get-Item -LiteralPath $value).FullName)
+                    }
+                }
             }
         } catch { }
     }
 
     $pf86 = [Environment]::GetFolderPath("ProgramFilesX86")
     $pf = [Environment]::GetFolderPath("ProgramFiles")
-    foreach ($path in @((Join-Path $pf86 "Steam"), (Join-Path $pf "Steam"), "C:\Steam", "D:\Steam")) {
-        if ($path -and (Test-Path $path)) { $roots.Add((Get-Item $path).FullName) }
+    $local = [Environment]::GetFolderPath("LocalApplicationData")
+    foreach ($path in @(
+        (Join-Path $pf86 "Steam"),
+        (Join-Path $pf "Steam"),
+        (Join-Path $local "Steam"),
+        "C:\Steam",
+        "D:\Steam",
+        "C:\SteamLibrary",
+        "D:\SteamLibrary",
+        "E:\SteamLibrary"
+    )) {
+        if ($path -and (Test-Path -LiteralPath $path)) {
+            $roots.Add((Get-Item -LiteralPath $path).FullName)
+        }
     }
 
     $all = New-Object System.Collections.Generic.List[string]
     foreach ($root in ($roots | Select-Object -Unique)) {
         $all.Add($root)
         $vdf = Join-Path $root "steamapps\libraryfolders.vdf"
-        if (Test-Path $vdf) {
+        if (Test-Path -LiteralPath $vdf) {
             $raw = Get-Content -LiteralPath $vdf -Raw
+
             foreach ($m in [regex]::Matches($raw, '"path"\s+"([^"]+)"')) {
-                $library = $m.Groups[1].Value -replace '\\\\', '\'
-                if (Test-Path $library) { $all.Add((Get-Item $library).FullName) }
+                $library = $m.Groups[1].Value -replace '\\{2}', '\'
+                if (Test-Path -LiteralPath $library) {
+                    $all.Add((Get-Item -LiteralPath $library).FullName)
+                }
+            }
+
+            # Legacy libraryfolders.vdf format: "1" "D:\\SteamLibrary"
+            foreach ($line in ($raw -split '\r?\n')) {
+                if ($line -match '^\s*"\d+"\s+"([^"]+)"') {
+                    $library = $Matches[1] -replace '\\{2}', '\'
+                    if (Test-Path -LiteralPath $library) {
+                        $all.Add((Get-Item -LiteralPath $library).FullName)
+                    }
+                }
             }
         }
     }
+
     return @($all | Select-Object -Unique)
 }
 
+function Find-RustBundles {
+    $installs = New-Object System.Collections.Generic.List[object]
+    $steamLibraries = @(Get-SteamLibraries)
+
+    # A running Unity client provides the most reliable path when Steam uses a custom library.
+    try {
+        $processes = Get-CimInstance Win32_Process -Filter "Name='RustClient.exe'" -ErrorAction Stop
+        foreach ($process in $processes) {
+            if ($process.ExecutablePath -and (Test-Path -LiteralPath $process.ExecutablePath)) {
+                $gameRoot = Split-Path -Parent $process.ExecutablePath
+                $installs.Add([pscustomobject]@{
+                    Library = "(running client)"
+                    Root = $gameRoot
+                    Manifest = ""
+                })
+            }
+        }
+    } catch { }
+
+    foreach ($library in $steamLibraries) {
+        $manifestPath = Join-Path $library "steamapps\appmanifest_252490.acf"
+        $installDir = "Rust"
+        if (Test-Path -LiteralPath $manifestPath) {
+            $manifestText = Get-Content -LiteralPath $manifestPath -Raw
+            if ($manifestText -match '"installdir"\s+"([^"]+)"') {
+                $installDir = $Matches[1]
+            }
+        }
+
+        $root = Join-Path $library (Join-Path "steamapps\common" $installDir)
+        if (Test-Path -LiteralPath $root) {
+            $installs.Add([pscustomobject]@{
+                Library = $library
+                Root = $root
+                Manifest = $manifestPath
+            })
+        }
+    }
+
+    $candidates = New-Object System.Collections.Generic.List[object]
+    $seenRoots = @{}
+    foreach ($install in $installs) {
+        $root = [IO.Path]::GetFullPath($install.Root)
+        if ($seenRoots.ContainsKey($root)) { continue }
+        $seenRoots[$root] = $true
+
+        $bundlePaths = @(
+            (Join-Path $root "Bundles"),
+            (Join-Path $root "RustClient_Data\StreamingAssets\Bundles"),
+            (Join-Path $root "RustClient_Data\Bundles"),
+            (Join-Path $root "RustDedicated_Data\StreamingAssets\Bundles")
+        )
+
+        foreach ($bundles in $bundlePaths) {
+            if (Test-Path -LiteralPath $bundles) {
+                $manifest = Join-Path $bundles "AssetSceneManifest.json"
+                $bundleFiles = @(Get-ChildItem -LiteralPath $bundles -File -Recurse -ErrorAction SilentlyContinue)
+                if ($bundleFiles.Count -gt 0) {
+                    $candidates.Add([pscustomobject]@{
+                        Root = $root
+                        Bundles = $bundles
+                        FileCount = $bundleFiles.Count
+                        TotalBytes = ($bundleFiles | Measure-Object -Property Length -Sum).Sum
+                        HasAssetManifest = (Test-Path -LiteralPath $manifest)
+                        InstallLibrary = $install.Library
+                    })
+                }
+            }
+        }
+    }
+
+    if ($candidates.Count -eq 0) {
+        $diagnostic = Join-Path $OutputRoot "Steam_Rust_Path_Diagnostic.txt"
+        $lines = New-Object System.Collections.Generic.List[string]
+        $lines.Add("Steam library roots discovered:")
+        foreach ($library in $steamLibraries) { $lines.Add("  " + $library) }
+        $lines.Add("")
+        $lines.Add("Rust install roots discovered:")
+        foreach ($install in $installs) {
+            $lines.Add("  " + $install.Root)
+            $lines.Add("    manifest: " + $install.Manifest)
+            foreach ($name in @(
+                "Bundles",
+                "RustClient_Data\StreamingAssets\Bundles",
+                "RustClient_Data\Bundles",
+                "RustDedicated_Data\StreamingAssets\Bundles"
+            )) {
+                $probe = Join-Path $install.Root $name
+                $lines.Add("    " + $probe + " -> " + (Test-Path -LiteralPath $probe))
+            }
+        }
+        $lines.Add("")
+        $lines.Add("No Unity Bundles folder found. If Steam is on another drive, make sure Steam libraryfolders.vdf is readable.")
+        Set-Content -LiteralPath $diagnostic -Value $lines -Encoding UTF8
+        throw "Rust install was searched, but its Unity Bundles folder was not found. Diagnostic: $diagnostic. If you selected Steam beta 'new-engine', switch back to the normal public branch for Unity asset extraction."
+    }
+
+    return ($candidates | Sort-Object TotalBytes -Descending | Select-Object -First 1)
+}
 function Find-Blender {
     $cmd = Get-Command blender.exe -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
@@ -98,33 +233,15 @@ $summary = [ordered]@{
 }
 
 try {
-    Say "Finding Rust installation in Steam libraries"
-    $rustCandidates = @()
-    foreach ($library in (Get-SteamLibraries)) {
-        $root = Join-Path $library "steamapps\common\Rust"
-        $bundles = Join-Path $root "Bundles"
-        if ((Test-Path $root) -and (Test-Path $bundles)) {
-            $files = @(Get-ChildItem -LiteralPath $bundles -File -Recurse -ErrorAction SilentlyContinue)
-            if ($files.Count -gt 0) {
-                $rustCandidates += [pscustomobject]@{
-                    Root = $root
-                    Bundles = $bundles
-                    Count = $files.Count
-                    Bytes = ($files | Measure-Object Length -Sum).Sum
-                }
-            }
-        }
-    }
-    if ($rustCandidates.Count -eq 0) {
-        throw "Rust Unity Bundles folder was not found. If this is the new-engine client, this Unity extraction method does not apply."
-    }
-    $rust = $rustCandidates | Sort-Object Bytes -Descending | Select-Object -First 1
+    Say "Finding Rust installation and the shared Unity Bundles depot"
+    $rust = Find-RustBundles
     $rustRoot = $rust.Root
     $bundlesRoot = $rust.Bundles
     $summary.RustRoot = $rustRoot
     $summary.BundlesPath = $bundlesRoot
-    $summary.BundleFiles = $rust.Count
-    Say ("Rust Bundles found: " + $rust.Count + " files") "OK"
+    $summary.BundleFiles = $rust.FileCount
+    Say ("Rust install: " + $rustRoot) "OK"
+    Say ("Unity Bundles found: " + $rust.FileCount + " files; AssetSceneManifest=" + $rust.HasAssetManifest) "OK"
 
     Say "Checking .NET 8"
     $dotnet = Get-Command dotnet.exe -ErrorAction SilentlyContinue
