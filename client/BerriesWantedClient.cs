@@ -4,7 +4,7 @@ using System.IO;
 using Carbon.Client;
 using UnityEngine;
 
-[Info("BerriesWantedClient", "HyperX", "0.1.0-alpha1")]
+[Info("BerriesWantedClient")]
 public class BerriesWantedClient : CarbonClientPlugin
 {
     private const string BundleFileName = "BerriesWantedModels.bundle";
@@ -15,6 +15,7 @@ public class BerriesWantedClient : CarbonClientPlugin
 
     private sealed class Replacement
     {
+        public BaseEntity Entity;
         public GameObject Instance;
         public SkinnedMeshRenderer[] NativeRenderers;
         public bool[] NativeEnabled;
@@ -115,6 +116,7 @@ public class BerriesWantedClient : CarbonClientPlugin
 
             _active[key] = new Replacement
             {
+                Entity = entity,
                 Instance = instance,
                 NativeRenderers = nativeRenderers,
                 NativeEnabled = nativeEnabled
@@ -125,6 +127,46 @@ public class BerriesWantedClient : CarbonClientPlugin
         catch (Exception ex)
         {
             Log("NPC visual replacement failed: " + ex);
+        }
+    }
+
+    private void Update()
+    {
+        if (_active.Count == 0) return;
+
+        List<string> stale = null;
+        foreach (KeyValuePair<string, Replacement> entry in _active)
+        {
+            Replacement replacement = entry.Value;
+            if (replacement == null || replacement.Entity == null || replacement.Entity.IsDestroyed)
+            {
+                if (stale == null) stale = new List<string>();
+                stale.Add(entry.Key);
+            }
+        }
+
+        if (stale == null) return;
+        for (int i = 0; i < stale.Count; i++)
+        {
+            Replacement replacement;
+            if (!_active.TryGetValue(stale[i], out replacement)) continue;
+            RestoreNativeRenderers(replacement);
+            if (replacement.Instance != null)
+                UnityEngine.Object.Destroy(replacement.Instance);
+            _active.Remove(stale[i]);
+        }
+    }
+
+    private static void RestoreNativeRenderers(Replacement replacement)
+    {
+        if (replacement == null || replacement.NativeRenderers == null || replacement.NativeEnabled == null)
+            return;
+
+        int count = Math.Min(replacement.NativeRenderers.Length, replacement.NativeEnabled.Length);
+        for (int i = 0; i < count; i++)
+        {
+            if (replacement.NativeRenderers[i] != null)
+                replacement.NativeRenderers[i].enabled = replacement.NativeEnabled[i];
         }
     }
 
@@ -203,15 +245,7 @@ public class BerriesWantedClient : CarbonClientPlugin
             Replacement replacement = entry.Value;
             if (replacement == null) continue;
 
-            if (replacement.NativeRenderers != null && replacement.NativeEnabled != null)
-            {
-                int count = Math.Min(replacement.NativeRenderers.Length, replacement.NativeEnabled.Length);
-                for (int i = 0; i < count; i++)
-                {
-                    if (replacement.NativeRenderers[i] != null)
-                        replacement.NativeRenderers[i].enabled = replacement.NativeEnabled[i];
-                }
-            }
+            RestoreNativeRenderers(replacement);
 
             if (replacement.Instance != null)
                 UnityEngine.Object.Destroy(replacement.Instance);
