@@ -50,6 +50,14 @@ public class BerriesWantedClient : CarbonClientPlugin
         }
     }
 
+    [Command("bw.visuals")]
+    public string VisualStatus(Arg arg)
+    {
+        return "BerriesWantedClient | Bundle loaded: " + (_bundle != null) +
+               " | Active custom NPC visuals: " + _active.Count +
+               " | Asset warnings: " + _missingAssetWarnings.Count;
+    }
+
     // Patched from BaseNetworkable.ClientSpawn by the hook manifest.
     public void OnEntitySpawned(BaseNetworkable networkable)
     {
@@ -195,11 +203,21 @@ public class BerriesWantedClient : CarbonClientPlugin
     private bool RebindBones(GameObject instance, Transform[] nativeBones)
     {
         var byName = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
+        var ambiguousNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < nativeBones.Length; i++)
         {
             Transform bone = nativeBones[i];
-            if (bone == null || string.IsNullOrEmpty(bone.name) || byName.ContainsKey(bone.name)) continue;
-            byName.Add(bone.name, bone);
+            if (bone == null || string.IsNullOrEmpty(bone.name)) continue;
+
+            if (byName.ContainsKey(bone.name))
+            {
+                ambiguousNames.Add(bone.name);
+                byName.Remove(bone.name);
+                continue;
+            }
+
+            if (!ambiguousNames.Contains(bone.name))
+                byName.Add(bone.name, bone);
         }
 
         SkinnedMeshRenderer[] renderers = instance.GetComponentsInChildren<SkinnedMeshRenderer>(true);
@@ -217,7 +235,9 @@ public class BerriesWantedClient : CarbonClientPlugin
             for (int i = 0; i < sourceBones.Length; i++)
             {
                 Transform sourceBone = sourceBones[i];
-                if (sourceBone == null || !byName.TryGetValue(sourceBone.name, out mappedBones[i]))
+                if (sourceBone == null ||
+                    ambiguousNames.Contains(sourceBone.name) ||
+                    !byName.TryGetValue(sourceBone.name, out mappedBones[i]))
                     return false;
             }
 
@@ -225,7 +245,8 @@ public class BerriesWantedClient : CarbonClientPlugin
             if (renderer.rootBone != null)
             {
                 Transform mappedRoot;
-                if (!byName.TryGetValue(renderer.rootBone.name, out mappedRoot)) return false;
+                if (ambiguousNames.Contains(renderer.rootBone.name) ||
+                    !byName.TryGetValue(renderer.rootBone.name, out mappedRoot)) return false;
                 renderer.rootBone = mappedRoot;
             }
         }
