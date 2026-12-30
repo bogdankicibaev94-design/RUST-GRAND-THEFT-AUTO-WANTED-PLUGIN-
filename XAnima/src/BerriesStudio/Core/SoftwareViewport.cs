@@ -26,8 +26,21 @@ public sealed class SoftwareViewport : Control
     private float[] _depthBuffer = Array.Empty<float>();
     private int _bufferWidth;
     private int _bufferHeight;
+    private float _renderScale = 1f;
 
     public int SelectedObjectIndex { get; set; } = -1;
+
+    public float RenderScale
+    {
+        get => _renderScale;
+        set
+        {
+            float next = Math.Clamp(value, 0.45f, 1.5f);
+            if (Math.Abs(_renderScale - next) < 0.001f) return;
+            _renderScale = next;
+            InvalidateFrame();
+        }
+    }
     public bool Wireframe { get; set; }
     public bool ShowTextures { get; set; } = true;
     public event EventHandler? ViewChanged;
@@ -70,6 +83,20 @@ public sealed class SoftwareViewport : Control
         Invalidate();
     }
 
+    // Selection only repaints the lightweight outline; it does not rerasterize the model.
+    public void InvalidateOverlay() => Invalidate();
+
+    public void SetPreviewQuality(string quality)
+    {
+        RenderScale = quality switch
+        {
+            "Performance" => 0.55f,
+            "Balanced" => 0.78f,
+            "Ultra" => 1.25f,
+            _ => 1.0f
+        };
+    }
+
     public void InvalidateTexture()
     {
         _textureCache.Clear();
@@ -84,7 +111,15 @@ public sealed class SoftwareViewport : Control
         int expectedHeight = Math.Max(1, (int)Math.Round(Height * _renderScale));
         if (_dirty || _frame == null || _frame.Width != expectedWidth || _frame.Height != expectedHeight)
             RenderFrame();
-        if (_frame != null) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
+        if (_frame != null)
+        {
+            e.Graphics.InterpolationMode = _renderScale > 1.01f
+                ? InterpolationMode.HighQualityBicubic
+                : InterpolationMode.HighQualityBilinear;
+            e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            e.Graphics.DrawImage(_frame, ClientRectangle);
+        }
+        DrawSelectionOutline(e.Graphics);
         using var font = new Font("Segoe UI", 8.5f);
         using var brush = new SolidBrush(Color.FromArgb(190, 195, 205));
         e.Graphics.DrawString("ЛКМ — вращение   ПКМ/СКМ — панорама   Колесо — масштаб   Ctrl+F — вписать", font, brush, 12, Height - 25);
@@ -99,7 +134,8 @@ public sealed class SoftwareViewport : Control
     private void RenderFrame()
     {
         _dirty = false;
-        int width = Width, height = Height;
+        int width = Math.Max(1, (int)Math.Round(Width * _renderScale));
+        int height = Math.Max(1, (int)Math.Round(Height * _renderScale));
         if (_frame == null || _frame.Width != width || _frame.Height != height)
         {
             _frame?.Dispose();
@@ -107,10 +143,12 @@ public sealed class SoftwareViewport : Control
         }
         if (_bufferWidth != width || _bufferHeight != height)
         {
-            _bufferWidth = width; _bufferHeight = height;
+            _bufferWidth = width;
+            _bufferHeight = height;
             _pixelBuffer = new int[width * height];
             _depthBuffer = new float[width * height];
         }
+
         int[] pixels = _pixelBuffer;
         float[] depth = _depthBuffer;
         for (int i = 0; i < pixels.Length; i++)
@@ -122,6 +160,7 @@ public sealed class SoftwareViewport : Control
             depth[i] = float.PositiveInfinity;
         }
 
+        ProjectedVertex[][]? projectedObjects = null;
         if (_scene != null && _scene.Objects.Count > 0)
         {
             Quaternion rotation = Quaternion.CreateFromYawPitchRoll(_yaw, _pitch, 0);
@@ -129,11 +168,13 @@ public sealed class SoftwareViewport : Control
             float focal = Math.Min(width, height) * 0.95f;
             Vector3 viewCenter = _center + _pan;
             DrawGrid(pixels, width, height, rotation, viewCenter, focal);
+            if (Wireframe) projectedObjects = new ProjectedVertex[_scene.Objects.Count][];
 
             for (int objectIndex = 0; objectIndex < _scene.Objects.Count; objectIndex++)
             {
                 var obj = _scene.Objects[objectIndex];
                 if (!obj.Visible) continue;
+
                 MaterialData material = _scene.Materials.Count > 0
                     ? _scene.Materials[Math.Clamp(obj.MaterialIndex, 0, _scene.Materials.Count - 1)]
                     : new MaterialData();
@@ -141,17 +182,38 @@ public sealed class SoftwareViewport : Control
                     ? GetTexture(material)
                     : null;
 
-                for (int tri = 0; tri + 2 < obj.Indices.Length; tri += 3)
+                // Transform and project each unique vertex once per object instead of once per triangle corner.
+                Matrix4x4 objectMatrix = obj.GetTransformMatrix();
+                bool hasNormalMatrix = Matrix4x4.Invert(objectMatrix, out Matrix4x4 inverse);
+                Matrix4x4 normalMatrix = hasNormalMatrix ? Matrix4x4.Transpose(inverse) : Matrix4x4.Identity;
+                VertexData[] sourceVertices = obj.Vertices;
+                var projected = new ProjectedVertex[sourceVertices.Length];
+
+                for (int vertexIndex = 0; vertexIndex < sourceVertices.Length; vertexIndex++)
                 {
-                    var a = Project(obj.TransformVertex(obj.Vertices[obj.Indices[tri]]), rotation, viewCenter, _distance, focal, width, height);
-                    var b = Project(obj.TransformVertex(obj.Vertices[obj.Indices[tri + 1]]), rotation, viewCenter, _distance, focal, width, height);
-                    var c = Project(obj.TransformVertex(obj.Vertices[obj.Indices[tri + 2]]), rotation, viewCenter, _distance, focal, width, height);
+                    VertexData vertex = sourceVertices[vertexIndex];
+                    vertex.Position = Vector3.Transform(vertex.Position, objectMatrix);
+                    if (hasNormalMatrix)
+                    {
+                        Vector3 normal = Vector3.TransformNormal(vertex.Normal, normalMatrix);
+                        vertex.Normal = normal.LengthSquared() > 1e-12f ? Vector3.Normalize(normal) : Vector3.UnitY;
+                    }
+                    else vertex.Normal = Vector3.UnitY;
+                    projected[vertexIndex] = Project(vertex, rotation, viewCenter, _distance, focal, width, height);
+                }
+
+                if (projectedObjects != null) projectedObjects[objectIndex] = projected;
+                int[] indices = obj.Indices;
+                for (int tri = 0; tri + 2 < indices.Length; tri += 3)
+                {
+                    int ia = indices[tri], ib = indices[tri + 1], ic = indices[tri + 2];
+                    if ((uint)ia >= (uint)projected.Length || (uint)ib >= (uint)projected.Length || (uint)ic >= (uint)projected.Length)
+                        continue;
+                    var a = projected[ia]; var b = projected[ib]; var c = projected[ic];
                     if (!a.Valid || !b.Valid || !c.Valid) continue;
-                    RasterizeTriangle(pixels, depth, width, height, a, b, c, material, texture, rotation, light,
-                        false);
+                    RasterizeTriangle(pixels, depth, width, height, a, b, c, material, texture, rotation, light, false);
                 }
             }
-
         }
 
         var rect = new Rectangle(0, 0, width, height);
@@ -159,30 +221,86 @@ public sealed class SoftwareViewport : Control
         try { Marshal.Copy(pixels, 0, data.Scan0, pixels.Length); }
         finally { _frame.UnlockBits(data); }
 
-        if (Wireframe && _scene != null)
+        if (Wireframe && _scene != null && projectedObjects != null)
         {
             using Graphics g = Graphics.FromImage(_frame);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using var pen = new Pen(Color.FromArgb(135, 205, 210, 220), 0.8f);
-            Quaternion rotation = Quaternion.CreateFromYawPitchRoll(_yaw, _pitch, 0);
-            Vector3 viewCenter = _center + _pan;
-            float focal = Math.Min(width, height) * 0.95f;
-            foreach (var obj in _scene.Objects.Where(o => o.Visible))
-            for (int i = 0; i + 2 < obj.Indices.Length; i += 3)
+            for (int objectIndex = 0; objectIndex < _scene.Objects.Count; objectIndex++)
             {
-                var a = Project(obj.TransformVertex(obj.Vertices[obj.Indices[i]]), rotation, viewCenter, _distance, focal, width, height);
-                var b = Project(obj.TransformVertex(obj.Vertices[obj.Indices[i + 1]]), rotation, viewCenter, _distance, focal, width, height);
-                var c = Project(obj.TransformVertex(obj.Vertices[obj.Indices[i + 2]]), rotation, viewCenter, _distance, focal, width, height);
-                if (a.Valid && b.Valid && c.Valid) { g.DrawLine(pen, a.X, a.Y, b.X, b.Y); g.DrawLine(pen, b.X, b.Y, c.X, c.Y); g.DrawLine(pen, c.X, c.Y, a.X, a.Y); }
+                var obj = _scene.Objects[objectIndex];
+                if (!obj.Visible) continue;
+                ProjectedVertex[]? projected = projectedObjects[objectIndex];
+                if (projected == null) continue;
+                for (int i = 0; i + 2 < obj.Indices.Length; i += 3)
+                {
+                    int ia = obj.Indices[i], ib = obj.Indices[i + 1], ic = obj.Indices[i + 2];
+                    if ((uint)ia >= (uint)projected.Length || (uint)ib >= (uint)projected.Length || (uint)ic >= (uint)projected.Length)
+                        continue;
+                    var a = projected[ia]; var b = projected[ib]; var c = projected[ic];
+                    if (a.Valid && b.Valid && c.Valid)
+                    {
+                        g.DrawLine(pen, a.X, a.Y, b.X, b.Y);
+                        g.DrawLine(pen, b.X, b.Y, c.X, c.Y);
+                        g.DrawLine(pen, c.X, c.Y, a.X, a.Y);
+                    }
+                }
             }
+        }
+    }
+
+    private void DrawSelectionOutline(Graphics graphics)
+    {
+        if (_scene == null || SelectedObjectIndex < 0 || SelectedObjectIndex >= _scene.Objects.Count) return;
+        var obj = _scene.Objects[SelectedObjectIndex];
+        if (!obj.Visible || obj.Vertices.Length == 0) return;
+
+        Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+        foreach (var vertex in obj.Vertices)
+        {
+            min = Vector3.Min(min, vertex.Position);
+            max = Vector3.Max(max, vertex.Position);
+        }
+
+        Vector3[] corners =
+        {
+            new(min.X, min.Y, min.Z), new(max.X, min.Y, min.Z),
+            new(max.X, max.Y, min.Z), new(min.X, max.Y, min.Z),
+            new(min.X, min.Y, max.Z), new(max.X, min.Y, max.Z),
+            new(max.X, max.Y, max.Z), new(min.X, max.Y, max.Z)
+        };
+        Matrix4x4 model = obj.GetTransformMatrix();
+        Quaternion viewRotation = Quaternion.CreateFromYawPitchRoll(_yaw, _pitch, 0);
+        float focal = Math.Min(Width, Height) * 0.95f;
+        Vector3 viewCenter = _center + _pan;
+        PointF?[] points = new PointF?[8];
+        for (int i = 0; i < corners.Length; i++)
+        {
+            Vector3 world = Vector3.Transform(corners[i], model);
+            var point = ProjectPoint(world, viewRotation, viewCenter, Width, Height, focal);
+            if (point.Valid) points[i] = new PointF(point.X, point.Y);
+        }
+
+        int[,] edges =
+        {
+            { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 },
+            { 4, 5 }, { 5, 6 }, { 6, 7 }, { 7, 4 },
+            { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 }
+        };
+        using var pen = new Pen(Color.FromArgb(235, 65, 160, 235), 1.5f) { DashStyle = DashStyle.Dash };
+        for (int i = 0; i < edges.GetLength(0); i++)
+        {
+            var a = points[edges[i, 0]];
+            var b = points[edges[i, 1]];
+            if (a.HasValue && b.HasValue) graphics.DrawLine(pen, a.Value, b.Value);
         }
     }
 
     private void DrawGrid(int[] pixels, int width, int height, Quaternion rotation, Vector3 viewCenter, float focal)
     {
-        float step = Math.Max(_radius / 5f, 0.08f);
+        float step = Math.Max(_radius / 4f, 0.08f);
         float floorY = _center.Y - _radius * 0.95f;
-        int half = 10;
+        int half = 7;
         for (int i = -half; i <= half; i++)
         {
             float x = _center.X + i * step;
@@ -208,25 +326,67 @@ public sealed class SoftwareViewport : Control
 
     private static void DrawLine(int[] pixels, int width, int height, int x0, int y0, int x1, int y1, Color color)
     {
+        if (!ClipLine(width, height, ref x0, ref y0, ref x1, ref y1)) return;
         int dx = Math.Abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
         int dy = -Math.Abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
         int err = dx + dy;
+        float alpha = color.A / 255f;
         while (true)
         {
-            if ((uint)x0 < (uint)width && (uint)y0 < (uint)height)
-            {
-                int index = y0 * width + x0;
-                uint old = unchecked((uint)pixels[index]);
-                float a = color.A / 255f;
-                int r = (int)(color.R * a + ((old >> 16) & 255) * (1f - a));
-                int g = (int)(color.G * a + ((old >> 8) & 255) * (1f - a));
-                int b = (int)(color.B * a + (old & 255) * (1f - a));
-                pixels[index] = unchecked((int)0xFF000000) | (r << 16) | (g << 8) | b;
-            }
+            int index = y0 * width + x0;
+            uint old = unchecked((uint)pixels[index]);
+            int r = (int)(color.R * alpha + ((old >> 16) & 255) * (1f - alpha));
+            int g = (int)(color.G * alpha + ((old >> 8) & 255) * (1f - alpha));
+            int b = (int)(color.B * alpha + (old & 255) * (1f - alpha));
+            pixels[index] = unchecked((int)0xFF000000) | (r << 16) | (g << 8) | b;
             if (x0 == x1 && y0 == y1) break;
             int e2 = 2 * err;
             if (e2 >= dy) { err += dy; x0 += sx; }
             if (e2 <= dx) { err += dx; y0 += sy; }
+        }
+    }
+
+    private static bool ClipLine(int width, int height, ref int x0, ref int y0, ref int x1, ref int y1)
+    {
+        int OutCode(int x, int y)
+        {
+            int code = 0;
+            if (x < 0) code |= 1;
+            else if (x >= width) code |= 2;
+            if (y < 0) code |= 4;
+            else if (y >= height) code |= 8;
+            return code;
+        }
+        int c0 = OutCode(x0, y0), c1 = OutCode(x1, y1);
+        while (true)
+        {
+            if ((c0 | c1) == 0) return true;
+            if ((c0 & c1) != 0) return false;
+            int code = c0 != 0 ? c0 : c1;
+            double x, y;
+            if ((code & 4) != 0)
+            {
+                if (y1 == y0) return false;
+                x = x0 + (double)(x1 - x0) * (0 - y0) / (y1 - y0); y = 0;
+            }
+            else if ((code & 8) != 0)
+            {
+                if (y1 == y0) return false;
+                x = x0 + (double)(x1 - x0) * (height - 1 - y0) / (y1 - y0); y = height - 1;
+            }
+            else if ((code & 2) != 0)
+            {
+                if (x1 == x0) return false;
+                y = y0 + (double)(y1 - y0) * (width - 1 - x0) / (x1 - x0); x = width - 1;
+            }
+            else
+            {
+                if (x1 == x0) return false;
+                y = y0 + (double)(y1 - y0) * (0 - x0) / (x1 - x0); x = 0;
+            }
+            int xi = (int)Math.Round(x), yi = (int)Math.Round(y);
+            if (code == c0) { x0 = xi; y0 = yi; c0 = OutCode(x0, y0); }
+            else { x1 = xi; y1 = yi; c1 = OutCode(x1, y1); }
         }
     }
 
