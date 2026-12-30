@@ -8,7 +8,7 @@ namespace BerriesStudio.Core;
 
 public static class UpdateManager
 {
-    public const string CurrentVersion = "0.3.0";
+    public const string CurrentVersion = "0.4.0";
     private const string ReleasesApi = "https://api.github.com/repos/bogdankicibaev94-design/RUST-GRAND-THEFT-AUTO-WANTED-PLUGIN-/releases/latest";
 
     public static async Task CheckAndOfferAsync(Form owner)

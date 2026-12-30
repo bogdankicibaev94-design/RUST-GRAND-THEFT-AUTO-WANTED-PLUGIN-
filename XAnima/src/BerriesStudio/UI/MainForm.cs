@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using System.Drawing.Imaging;
 using System.Numerics;
+using System.Globalization;
 using BerriesStudio.Core;
 
 namespace BerriesStudio.UI;
@@ -37,6 +38,10 @@ public sealed class MainForm : Form
     private readonly TabControl _rightTabs = new();
     private readonly Dictionary<string, Button> _navigationButtons = new(StringComparer.OrdinalIgnoreCase);
     private bool _updatingControls;
+    private char _transformMode;
+    private char _transformAxis;
+    private string _transformInput = "";
+    private bool _createUnit01TestScene;
 
     private static Color Bg = Color.FromArgb(19, 24, 32);
     private static Color PanelBg = Color.FromArgb(27, 33, 43);
@@ -49,13 +54,15 @@ public sealed class MainForm : Form
     private readonly bool _createNewProject;
     private readonly string? _projectName;
 
-    public MainForm(string? initialFile = null, bool createNewProject = false, string? projectName = null)
+    public MainForm(string? initialFile = null, bool createNewProject = false, string? projectName = null, bool createUnit01TestScene = false)
     {
         _initialFile = initialFile;
         _createNewProject = createNewProject;
         _projectName = projectName;
+        _createUnit01TestScene = createUnit01TestScene;
         ApplySavedTheme();
-        Text = "X Anima 0.3.0 — 3D & Animation Studio";
+        _viewport.SetPreviewQuality(XAnimaSettings.Load().PreviewQuality);
+        Text = "X Anima 0.4.0 — 3D & Animation Studio";
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(1120, 720);
@@ -64,6 +71,8 @@ public sealed class MainForm : Form
         ForeColor = UiText;
         Font = new Font("Segoe UI", 9f);
         BuildInterface();
+        ApplyThemeToControls(this);
+        SetActiveNavigation("Home");
         UpdateUiForScene();
         _timeline.FrameChanged += frame =>
         {
@@ -82,6 +91,10 @@ public sealed class MainForm : Form
         {
             if (!string.IsNullOrWhiteSpace(_initialFile) && File.Exists(_initialFile))
                 LoadSceneFromPath(_initialFile);
+            else if (_createUnit01TestScene)
+            {
+                StartUnit01Test();
+            }
             else if (_createNewProject)
             {
                 _scene = CreateConfiguredStarterScene(_projectName ?? "Untitled Project");
@@ -137,7 +150,7 @@ public sealed class MainForm : Form
         var status = new StatusStrip { Dock = DockStyle.Bottom, BackColor = PanelBg, ForeColor = Muted, SizingGrip = false };
         status.Items.Add(_status);
         status.Items.Add(new ToolStripStatusLabel { Spring = true });
-        status.Items.Add(new ToolStripStatusLabel("X ANIMA  •  v0.3.0") { ForeColor = Color.FromArgb(95, 165, 225) });
+        status.Items.Add(new ToolStripStatusLabel("X ANIMA  •  v0.4.0") { ForeColor = Color.FromArgb(95, 165, 225) });
         root.Controls.Add(status, 0, 2);
     }
 
@@ -147,6 +160,8 @@ public sealed class MainForm : Form
         var file = new ToolStripMenuItem("Файл");
         file.DropDownItems.Add(new ToolStripMenuItem("Новый проект", null, (_, _) => StartNewProject()) { ShortcutKeys = Keys.Control | Keys.N });
         file.DropDownItems.Add(new ToolStripMenuItem("Открыть модель / проект…", null, (_, _) => OpenScene()) { ShortcutKeys = Keys.Control | Keys.O });
+        file.DropDownItems.Add(new ToolStripMenuItem("Создать тестовую анимацию UNIT_01", null, (_, _) => StartUnit01Test()) { ShortcutKeys = Keys.Control | Keys.Shift | Keys.U });
+        file.DropDownItems.Add(new ToolStripMenuItem("Библиотека Rust Assets…", null, (_, _) => OpenRustAssets()));
         file.DropDownItems.Add(new ToolStripMenuItem("Импортировать карту Rust (.map)…", null, (_, _) => ImportRustMap()));
         file.DropDownItems.Add(new ToolStripMenuItem("Сохранить проект", null, (_, _) => SaveProject(false)) { ShortcutKeys = Keys.Control | Keys.S });
         file.DropDownItems.Add("Сохранить проект как…", null, (_, _) => SaveProject(true));
@@ -172,7 +187,7 @@ public sealed class MainForm : Form
         var help = new ToolStripMenuItem("Справка");
         help.DropDownItems.Add("Проверить обновления…", null, async (_, _) => await UpdateManager.CheckAndOfferAsync(this));
         help.DropDownItems.Add(new ToolStripSeparator());
-        help.DropDownItems.Add("О X Anima", null, (_, _) => MessageBox.Show(this, "X Anima 0.3.0\n3D Scene & Animation Studio", "О программе", MessageBoxButtons.OK, MessageBoxIcon.Information));
+        help.DropDownItems.Add("О X Anima", null, (_, _) => MessageBox.Show(this, "X Anima 0.4.0\n3D Scene & Animation Studio\nИздатель: Hyper X Tech", "О программе", MessageBoxButtons.OK, MessageBoxIcon.Information));
         menu.Items.AddRange(new ToolStripItem[] { file, edit, view, animation, help });
         return menu;
     }
@@ -189,8 +204,9 @@ public sealed class MainForm : Form
         AddNavigationButton(bar, "Home", () => { _rightTabs.SelectedIndex = 0; _viewport.FitScene(); });
         AddNavigationButton(bar, "Materials", () => _rightTabs.SelectedIndex = 1);
         AddNavigationButton(bar, "UV & Texture", () => _rightTabs.SelectedIndex = 2);
-        AddNavigationButton(bar, "Animation", () => { _timeline.Focus(); SetStatus("Выбери объект, кадр и нажми + Key."); });
-        AddNavigationButton(bar, "Render", () => SetStatus("Панель рендера будет расширена в следующем этапе."));
+        AddNavigationButton(bar, "Animation", () => { _timeline.Focus(); SetStatus("Выбери объект и кадр. G/R/S — трансформация, I — ключевой кадр."); });
+        AddNavigationButton(bar, "Rust Assets", OpenRustAssets);
+        AddNavigationButton(bar, "Render", () => SetStatus("Качество предпросмотра меняется в Settings."));
         bar.Controls.Add(new Panel { Width = 1, Height = 28, BackColor = Color.FromArgb(70, 82, 98), Margin = new Padding(8, 4, 8, 0) });
         AddNavigationButton(bar, "Open", OpenScene);
         AddNavigationButton(bar, "Save", () => SaveProject(false));
@@ -208,7 +224,7 @@ public sealed class MainForm : Form
             SetActiveNavigation(key);
         });
         button.AutoSize = false;
-        button.Size = new Size(key == "UV & Texture" ? 112 : 94, 33);
+        button.Size = new Size(key == "UV & Texture" ? 112 : key == "Rust Assets" ? 104 : 94, 33);
         button.Margin = new Padding(3);
         _navigationButtons[key] = button;
         bar.Controls.Add(button);
@@ -253,7 +269,7 @@ public sealed class MainForm : Form
                 _timeline.SelectedObjectIndex = index;
                 _timeline.RefreshTimeline();
                 UpdateObjectInfo();
-                _viewport.InvalidateFrame();
+                _viewport.InvalidateOverlay();
             }
         };
         var hint = new Label { Text = "Выбери объект, чтобы открыть его материал.", Dock = DockStyle.Bottom, Height = 42, ForeColor = Muted, Font = new Font("Segoe UI", 8.2f) };
@@ -590,6 +606,60 @@ public sealed class MainForm : Form
         catch { Accent = Color.FromArgb(45, 125, 196); }
     }
 
+    private void ApplyThemeToControls(Control parent)
+    {
+        if (parent is SoftwareViewport)
+        {
+            parent.BackColor = Color.FromArgb(24, 29, 37);
+            parent.ForeColor = UiText;
+            return;
+        }
+        if (parent is AnimationTimelineControl timeline)
+        {
+            timeline.ApplyTheme(XAnimaSettings.Load().Theme != "Light");
+            return;
+        }
+        if (parent == this) parent.BackColor = Bg;
+        else if (parent is ToolStrip strip)
+        {
+            strip.BackColor = PanelBg;
+            strip.ForeColor = UiText;
+            ApplyThemeToToolStripItems(strip.Items);
+        }
+        else if (parent is Panel or TableLayoutPanel or FlowLayoutPanel or TabPage or GroupBox)
+            parent.BackColor = PanelBg;
+        else if (parent is ComboBox or NumericUpDown or TextBoxBase or TreeView or ListBox or ListView)
+        {
+            parent.BackColor = Panel2;
+            parent.ForeColor = UiText;
+        }
+        else if (parent is Button button)
+        {
+            button.BackColor = string.Equals(button.Tag as string, "Accent", StringComparison.Ordinal) ? Accent : Panel2;
+            button.ForeColor = UiText;
+            button.FlatAppearance.BorderColor = Color.FromArgb(105, 120, 139);
+            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(75, 112, 150);
+        }
+        else if (parent is Label)
+        {
+            parent.BackColor = Color.Transparent;
+            parent.ForeColor = UiText;
+        }
+        else parent.ForeColor = UiText;
+
+        foreach (Control child in parent.Controls) ApplyThemeToControls(child);
+    }
+
+    private static void ApplyThemeToToolStripItems(ToolStripItemCollection items)
+    {
+        foreach (ToolStripItem item in items)
+        {
+            item.BackColor = PanelBg;
+            item.ForeColor = UiText;
+            if (item is ToolStripDropDownItem dropDown) ApplyThemeToToolStripItems(dropDown.DropDownItems);
+        }
+    }
+
     private static void ConfigureTransformInput(NumericUpDown input, decimal min, decimal max, decimal value, int decimals)
     {
         input.Minimum = min; input.Maximum = max; input.Value = value;
@@ -686,9 +756,30 @@ public sealed class MainForm : Form
         {
             ApplySavedTheme();
             BackColor = Bg;
+            ApplyThemeToControls(this);
+            SetActiveNavigation(_rightTabs.SelectedIndex switch { 1 => "Materials", 2 => "UV & Texture", _ => "Home" });
+            var saved = XAnimaSettings.Load();
+            _viewport.SetPreviewQuality(saved.PreviewQuality);
             ConfigureAutoSave();
-            SetStatus("Настройки сохранены. Некоторые изменения применятся после перезапуска X Anima.");
+            SetStatus("Настройки применены: тема обновлена, качество предпросмотра изменено.");
         }
+    }
+
+    private void StartUnit01Test()
+    {
+        _scene = SceneFactory.CreateUnit01TestScene();
+        _currentPath = null;
+        UpdateUiForScene();
+        _activeClip = _scene.Animations.FirstOrDefault();
+        if (_activeClip != null) _timeline.SetActiveClip(_activeClip);
+        SetStatus("UNIT_01 готов: запусти Wave Test или выбери часть персонажа и нажми G/R/S.");
+    }
+
+    private void OpenRustAssets()
+    {
+        var settings = XAnimaSettings.Load();
+        using var browser = new RustAssetBrowserForm(settings);
+        browser.ShowDialog(this);
     }
 
     private static SceneData CreateConfiguredStarterScene(string name = "Untitled Project")
@@ -831,9 +922,9 @@ public sealed class MainForm : Form
                     _objectTree.Nodes.Add(node);
                 }
                 if (_objectTree.Nodes.Count > 0) _objectTree.SelectedNode = _objectTree.Nodes[0];
-                Text = $"{_scene.DisplayName} — X Anima 0.3.0";
+                Text = $"{_scene.DisplayName} — X Anima 0.4.0";
             }
-            else Text = "X Anima 0.3.0 — 3D & Animation Studio";
+            else Text = "X Anima 0.4.0 — 3D & Animation Studio";
             _objectTree.EndUpdate();
             _viewport.SetScene(_scene);
             _timeline.SetScene(_scene);
@@ -905,6 +996,7 @@ public sealed class MainForm : Form
     private Button MakeButton(string text, Action action, Color? color = null)
     {
         var button = new Button { Text = text, AutoSize = true, Height = 32, Margin = new Padding(3), Padding = new Padding(8, 2, 8, 2) };
+        button.Tag = color.HasValue && color.Value.ToArgb() == Accent.ToArgb() ? "Accent" : "Secondary";
         StyleButton(button, color ?? Panel2);
         button.Click += (_, _) => action();
         return button;
@@ -927,8 +1019,131 @@ public sealed class MainForm : Form
         if (keyData == (Keys.Control | Keys.O)) { OpenScene(); return true; }
         if (keyData == (Keys.Control | Keys.K)) { AddAnimationKeyframe(); return true; }
         if (keyData == (Keys.Control | Keys.S)) { SaveProject(false); return true; }
+        if (keyData == (Keys.Control | Keys.Shift | Keys.U)) { StartUnit01Test(); return true; }
         if (keyData == Keys.F || keyData == (Keys.Control | Keys.F)) { _viewport.FitScene(); return true; }
+
+        if (_viewport.Focused || _viewport.ContainsFocus)
+        {
+            Keys code = keyData & Keys.KeyCode;
+            if (_transformMode != '\0')
+            {
+                if (HandleTransformInputKey(code)) return true;
+            }
+            else
+            {
+                if (code == Keys.G) { BeginTransform('G'); return true; }
+                if (code == Keys.R) { BeginTransform('R'); return true; }
+                if (code == Keys.S) { BeginTransform('S'); return true; }
+                if (code == Keys.I) { AddAnimationKeyframe(); return true; }
+            }
+        }
         return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private void BeginTransform(char mode)
+    {
+        if (_scene == null || _viewport.SelectedObjectIndex < 0 || _viewport.SelectedObjectIndex >= _scene.Objects.Count)
+        {
+            SetStatus("Сначала выбери объект в списке сцены.");
+            return;
+        }
+        _transformMode = mode;
+        _transformAxis = '\0';
+        _transformInput = "";
+        string action = mode switch { 'G' => "перемещение", 'R' => "вращение", _ => "масштаб" };
+        SetStatus($"{action}: нажми X, Y или Z, введи число и Enter. Esc — отмена.");
+    }
+
+    private bool HandleTransformInputKey(Keys key)
+    {
+        if (key == Keys.Escape)
+        {
+            _transformMode = '\0'; _transformAxis = '\0'; _transformInput = "";
+            SetStatus("Трансформация отменена.");
+            return true;
+        }
+        if (key == Keys.Enter)
+        {
+            if (_transformInput.Length == 0 && _transformMode != 'S')
+            {
+                SetStatus("Введи числовое значение, затем Enter.");
+                return true;
+            }
+            if (!float.TryParse(_transformInput.Length == 0 ? "1" : _transformInput.Replace(',', '.'),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out float value))
+            {
+                SetStatus("Не удалось распознать число. Esc — отмена, Backspace — исправить.");
+                return true;
+            }
+            ApplyKeyboardTransform(value);
+            _transformMode = '\0'; _transformAxis = '\0'; _transformInput = "";
+            return true;
+        }
+        if (key == Keys.Back)
+        {
+            if (_transformInput.Length > 0) _transformInput = _transformInput[..^1];
+            SetStatus($"Режим {_transformMode}{(_transformAxis == '\0' ? "" : " " + _transformAxis)}: {_transformInput}_");
+            return true;
+        }
+        if (key == Keys.X || key == Keys.Y || key == Keys.Z)
+        {
+            _transformAxis = key == Keys.X ? 'X' : key == Keys.Y ? 'Y' : 'Z';
+            SetStatus($"Режим {_transformMode} по оси {_transformAxis}: введи число и Enter.");
+            return true;
+        }
+
+        char inputChar = '\0';
+        if (key >= Keys.D0 && key <= Keys.D9) inputChar = (char)('0' + (int)key - (int)Keys.D0);
+        else if (key >= Keys.NumPad0 && key <= Keys.NumPad9) inputChar = (char)('0' + (int)key - (int)Keys.NumPad0);
+        else if (key == Keys.OemMinus || key == Keys.Subtract) inputChar = '-';
+        else if (key == Keys.OemPeriod || key == Keys.Decimal) inputChar = '.';
+        else if (key == Keys.Oemcomma) inputChar = ',';
+
+        if (inputChar != '\0' && _transformInput.Length < 14)
+        {
+            _transformInput += inputChar;
+            SetStatus($"Режим {_transformMode}{(_transformAxis == '\0' ? "" : " " + _transformAxis)}: {_transformInput}_");
+        }
+        return true;
+    }
+
+    private void ApplyKeyboardTransform(float value)
+    {
+        if (_scene == null || _viewport.SelectedObjectIndex < 0 || _viewport.SelectedObjectIndex >= _scene.Objects.Count) return;
+        var obj = _scene.Objects[_viewport.SelectedObjectIndex];
+        if (_transformMode == 'G')
+        {
+            Vector3 delta = _transformAxis switch
+            {
+                'X' => new Vector3(value, 0, 0),
+                'Y' => new Vector3(0, value, 0),
+                _ => new Vector3(0, 0, value)
+            };
+            obj.Position += delta;
+        }
+        else if (_transformMode == 'R')
+        {
+            Vector3 delta = _transformAxis switch
+            {
+                'X' => new Vector3(value, 0, 0),
+                'Y' => new Vector3(0, value, 0),
+                _ => new Vector3(0, 0, value)
+            };
+            obj.RotationDegrees += delta;
+        }
+        else if (_transformMode == 'S')
+        {
+            float scale = Math.Max(0.001f, value);
+            if (_transformAxis == 'X') obj.Scale = new Vector3(obj.Scale.X * scale, obj.Scale.Y, obj.Scale.Z);
+            else if (_transformAxis == 'Y') obj.Scale = new Vector3(obj.Scale.X, obj.Scale.Y * scale, obj.Scale.Z);
+            else if (_transformAxis == 'Z') obj.Scale = new Vector3(obj.Scale.X, obj.Scale.Y, obj.Scale.Z * scale);
+            else obj.Scale *= scale;
+        }
+        LoadObjectTransformControls(obj);
+        UpdateObjectInfo();
+        _viewport.InvalidateFrame();
+        _timeline.RefreshTimeline();
+        SetStatus("Трансформация применена. Нажми I, чтобы записать ключевой кадр.");
     }
 
     private sealed class DarkMenuRenderer : ToolStripProfessionalRenderer

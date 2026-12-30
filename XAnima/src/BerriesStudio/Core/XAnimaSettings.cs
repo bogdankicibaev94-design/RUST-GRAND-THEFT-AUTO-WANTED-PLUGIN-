@@ -6,6 +6,8 @@ public sealed class XAnimaSettings
 {
     public string Theme { get; set; } = "Dark";
     public string AccentColor { get; set; } = "#367FC4";
+    public string PreviewQuality { get; set; } = "High";
+    public string RustInstallPath { get; set; } = "";
     public bool AutoSaveEnabled { get; set; } = true;
     public int AutoSaveMinutes { get; set; } = 5;
     public int DefaultFps { get; set; } = 30;

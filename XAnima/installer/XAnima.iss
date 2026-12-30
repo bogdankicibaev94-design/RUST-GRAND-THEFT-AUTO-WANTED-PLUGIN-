@@ -1,6 +1,6 @@
 #define MyAppName "X Anima"
-#define MyAppVersion "0.3.0"
-#define MyAppPublisher "Hyper X"
+#define MyAppVersion "0.4.0"
+#define MyAppPublisher "Hyper X Tech"
 #define MyAppExeName "XAnima.exe"
 
 [Setup]
@@ -26,7 +26,7 @@ CloseApplications=yes
 RestartApplications=no
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
-VersionInfoVersion=0.3.0.0
+VersionInfoVersion=0.4.0.0
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 VersionInfoCompany={#MyAppPublisher}

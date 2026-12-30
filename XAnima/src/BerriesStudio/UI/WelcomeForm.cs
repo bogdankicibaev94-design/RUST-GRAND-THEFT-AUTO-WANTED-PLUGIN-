@@ -22,6 +22,7 @@ public sealed class WelcomeForm : Form
         ForeColor = Color.FromArgb(235, 239, 246);
         Font = new Font("Segoe UI", 9.5f);
         BuildUi();
+        ApplyWelcomeTheme();
         RefreshRecent();
     }
 
@@ -208,6 +209,50 @@ public sealed class WelcomeForm : Form
     {
         using var form = new SettingsForm(_settings);
         form.ShowDialog(this);
+        _settings = XAnimaSettings.Load();
+        ApplyWelcomeTheme();
+    }
+
+    private void ApplyWelcomeTheme()
+    {
+        bool dark = _settings.Theme != "Light";
+        Color bg = dark ? Color.FromArgb(19, 24, 32) : Color.FromArgb(242, 245, 249);
+        Color panel = dark ? Color.FromArgb(24, 31, 42) : Color.FromArgb(255, 255, 255);
+        Color surface = dark ? Color.FromArgb(34, 43, 56) : Color.FromArgb(229, 235, 243);
+        Color text = dark ? Color.FromArgb(235, 239, 246) : Color.FromArgb(31, 41, 55);
+        Color muted = dark ? Color.FromArgb(157, 172, 190) : Color.FromArgb(95, 110, 128);
+        BackColor = bg;
+        ForeColor = text;
+        ApplyWelcomeThemeToControl(this, bg, panel, surface, text, muted);
+        _recent.Invalidate();
+    }
+
+    private static void ApplyWelcomeThemeToControl(Control control, Color bg, Color panel, Color surface, Color text, Color muted)
+    {
+        if (control is ListBox or ListView or TextBoxBase or ComboBox)
+        {
+            control.BackColor = surface;
+            control.ForeColor = text;
+        }
+        else if (control is Button button)
+        {
+            // Keep the blue primary action, recolour secondary buttons and their text.
+            if (button.BackColor != Color.FromArgb(45, 125, 196) && button.BackColor != Color.FromArgb(34, 73, 107))
+                button.BackColor = surface;
+            button.ForeColor = text;
+        }
+        else if (control is Label label)
+        {
+            label.ForeColor = label.Text.Contains("EARLY ACCESS", StringComparison.OrdinalIgnoreCase) ? muted : text;
+        }
+        else if (control == null) return;
+        else if (control is TableLayoutPanel or Panel or FlowLayoutPanel)
+        {
+            if (control.BackColor != Color.Transparent)
+                control.BackColor = control.Parent == null ? bg : panel;
+        }
+        foreach (Control child in control.Controls)
+            ApplyWelcomeThemeToControl(child, bg, panel, surface, text, muted);
     }
 
     private void RunEditor(string? file, bool newProject, string? projectName)

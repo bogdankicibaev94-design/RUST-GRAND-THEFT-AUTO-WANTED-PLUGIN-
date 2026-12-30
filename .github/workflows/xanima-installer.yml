@@ -33,10 +33,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
           if (-not (Test-Path "XAnima/publish/XAnima.exe")) { throw "XAnima.exe was not published." }
 
+      - name: Bundle Rust Asset Studio
+        shell: pwsh
+        run: |
+          $url = "https://github.com/CalvBot/Rust-Asset-Studio/releases/download/v1.0.0/RustAssetStudio.v1.0.0.net8.zip"
+          $expected = "49d1f96cf497c888219c2485e9674f41a230b92971fbd12efb2d61b746b1ed9d"
+          $archive = Join-Path $env:RUNNER_TEMP "RustAssetStudio.v1.0.0.net8.zip"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Rust Asset Studio archive SHA256 mismatch." }
+          $toolDir = "XAnima/publish/Tools/RustAssetStudio"
+          New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $toolDir -Force
+          $gui = Get-ChildItem -LiteralPath $toolDir -Filter "AssetStudio.GUI.exe" -File -Recurse | Select-Object -First 1
+          if (-not $gui) { throw "Rust Asset Studio GUI executable is missing from the verified archive." }
+          New-Item -ItemType Directory -Path "XAnima/publish/ThirdParty" -Force | Out-Null
+          Copy-Item "XAnima/THIRD-PARTY-NOTICES.txt" "XAnima/publish/ThirdParty/RustAssetStudio-LICENSE.txt" -Force
+          Write-Host "Bundled Rust Asset Studio: $($gui.FullName)"
+          Write-Host "Verified SHA256: $actual"
+
       - name: Package in-app update
         shell: pwsh
         run: |
-          $version = "0.3.0"
+          $version = "0.4.0"
           New-Item -ItemType Directory -Path "XAnima/artifacts" -Force | Out-Null
           $package = "XAnima/artifacts/XAnima-Update-$version-win-x64.zip"
           if (Test-Path $package) { Remove-Item $package -Force }
@@ -59,24 +78,24 @@ jobs:
           if (-not (Test-Path -LiteralPath $iscc)) { throw "ISCC.exe was not found: $iscc" }
           & $iscc "XAnima/installer/XAnima.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE" }
-          if (-not (Test-Path "XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe")) { throw "The installer output is missing." }
+          if (-not (Test-Path "XAnima/artifacts/XAnima-Setup-0.4.0-x64.exe")) { throw "The installer output is missing." }
 
       - name: Create installer checksum
         shell: pwsh
         run: |
-          $installer = "XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe"
+          $installer = "XAnima/artifacts/XAnima-Setup-0.4.0-x64.exe"
           $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
-          Set-Content -LiteralPath "XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe.sha256" -Value $hash -Encoding ascii -NoNewline
+          Set-Content -LiteralPath "XAnima/artifacts/XAnima-Setup-0.4.0-x64.exe.sha256" -Value $hash -Encoding ascii -NoNewline
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: XAnima-Windows-0.3.0
+          name: XAnima-Windows-0.4.0
           path: |
-            XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe
-            XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe.sha256
-            XAnima/artifacts/XAnima-Update-0.3.0-win-x64.zip
-            XAnima/artifacts/XAnima-Update-0.3.0-win-x64.zip.sha256
+            XAnima/artifacts/XAnima-Setup-0.4.0-x64.exe
+            XAnima/artifacts/XAnima-Setup-0.4.0-x64.exe.sha256
+            XAnima/artifacts/XAnima-Update-0.4.0-win-x64.zip
+            XAnima/artifacts/XAnima-Update-0.4.0-win-x64.zip.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -84,22 +103,24 @@ jobs:
         if: github.ref == 'refs/heads/studio/x-anima' || startsWith(github.ref, 'refs/tags/xanima-v')
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: xanima-v0.3.0
+          tag_name: xanima-v0.4.0
           target_commitish: ${{ github.sha }}
-          name: X Anima v0.3.0
+          name: X Anima v0.4.0
           body: |
-            X Anima 0.3.0
+            X Anima 0.4.0
 
-            - Native Rust .map import: terrain, surface layers, water, roads, rails, rivers and monument markers.
-            - In-app updates with SHA256 verification and rollback backup.
-            - Improved navigation selection, viewport lighting and responsive toolbar.
+            - Full interface themes and faster viewport selection with cached mesh transforms.
+            - UNIT_01 sample animation with a waving arm and G/R/S/I animation shortcuts.
+            - Adjustable preview quality from performance mode to 1.25x supersampling.
+            - Local Rust bundle browser and checksum-verified Rust Asset Studio companion (MIT).
+            - Native Rust .map import and in-app updates with SHA256 verification and rollback backup.
           draft: false
           prerelease: false
           make_latest: true
           overwrite_files: true
           fail_on_unmatched_files: true
           files: |
-            XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe
-            XAnima/artifacts/XAnima-Setup-0.3.0-x64.exe.sha256
-            XAnima/artifacts/XAnima-Update-0.3.0-win-x64.zip
-            XAnima/artifacts/XAnima-Update-0.3.0-win-x64.zip.sha256
+            XAnima/artifacts/XAnima-Setup-0.4.0-x64.exe
+            XAnima/artifacts/XAnima-Setup-0.4.0-x64.exe.sha256
+            XAnima/artifacts/XAnima-Update-0.4.0-win-x64.zip
+            XAnima/artifacts/XAnima-Update-0.4.0-win-x64.zip.sha256

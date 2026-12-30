@@ -11,9 +11,12 @@
     <AssemblyName>XAnima</AssemblyName>
     <RootNamespace>XAnima</RootNamespace>
     
-    <Version>0.3.0</Version>
-    <FileVersion>0.3.0.0</FileVersion>
-    <InformationalVersion>0.3.0 - X Anima Scene Studio</InformationalVersion>
+    <Version>0.4.0</Version>
+    <FileVersion>0.4.0.0</FileVersion>
+    <InformationalVersion>0.4.0 - X Anima Scene Studio</InformationalVersion>
+    <AssemblyCompany>Hyper X Tech</AssemblyCompany>
+    <Product>X Anima</Product>
+    <Copyright>Copyright © 2026 Hyper X Tech. All rights reserved.</Copyright>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="K4os.Compression.LZ4.Legacy" Version="1.3.8" />

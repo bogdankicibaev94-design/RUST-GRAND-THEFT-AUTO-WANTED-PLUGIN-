@@ -18,6 +18,7 @@ public sealed class AnimationTimelineControl : UserControl
     private bool _sync;
     private bool _playing;
     private int _selectedObjectIndex = -1;
+    private bool _darkTheme = true;
 
     public event Action<int>? FrameChanged;
     public event Action? AddKeyframeRequested;
@@ -109,6 +110,28 @@ public sealed class AnimationTimelineControl : UserControl
 
     public void RefreshTimeline() => _track.Invalidate();
 
+    public void ApplyTheme(bool dark)
+    {
+        _darkTheme = dark;
+        BackColor = dark ? Color.FromArgb(27, 33, 43) : Color.FromArgb(245, 248, 252);
+        _track.BackColor = dark ? Color.FromArgb(17, 22, 30) : Color.FromArgb(235, 240, 247);
+        foreach (Control child in Controls) ApplyChildTheme(child, dark);
+        _track.BackColor = dark ? Color.FromArgb(17, 22, 30) : Color.FromArgb(235, 240, 247);
+        _track.Invalidate();
+    }
+
+    private static void ApplyChildTheme(Control control, bool dark)
+    {
+        Color panel = dark ? Color.FromArgb(27, 33, 43) : Color.FromArgb(245, 248, 252);
+        Color surface = dark ? Color.FromArgb(38, 47, 61) : Color.FromArgb(229, 235, 243);
+        Color text = dark ? Color.FromArgb(235, 239, 246) : Color.FromArgb(32, 43, 58);
+        if (control is Button button) { button.BackColor = surface; button.ForeColor = text; }
+        else if (control is NumericUpDown numeric) { numeric.BackColor = surface; numeric.ForeColor = text; }
+        else if (control is Label label) label.ForeColor = text;
+        else control.BackColor = panel;
+        foreach (Control child in control.Controls) ApplyChildTheme(child, dark);
+    }
+
     private void TogglePlayback()
     {
         if (_activeClip == null) return;
@@ -132,9 +155,9 @@ public sealed class AnimationTimelineControl : UserControl
         g.SmoothingMode = SmoothingMode.AntiAlias;
         int w = _track.ClientSize.Width, h = _track.ClientSize.Height;
         if (w < 40 || h < 20) return;
-        using var line = new Pen(Color.FromArgb(75, 96, 116), 1f);
-        using var major = new Pen(Color.FromArgb(90, 119, 145), 1f);
-        using var text = new SolidBrush(Color.FromArgb(150, 168, 188));
+        using var line = new Pen(_darkTheme ? Color.FromArgb(75, 96, 116) : Color.FromArgb(185, 197, 211), 1f);
+        using var major = new Pen(_darkTheme ? Color.FromArgb(90, 119, 145) : Color.FromArgb(130, 151, 174), 1f);
+        using var text = new SolidBrush(_darkTheme ? Color.FromArgb(150, 168, 188) : Color.FromArgb(87, 105, 127));
         using var keyBrush = new SolidBrush(Color.FromArgb(65, 155, 232));
         using var currentPen = new Pen(Color.FromArgb(245, 163, 63), 2f);
         using var font = new Font("Segoe UI", 7.5f);

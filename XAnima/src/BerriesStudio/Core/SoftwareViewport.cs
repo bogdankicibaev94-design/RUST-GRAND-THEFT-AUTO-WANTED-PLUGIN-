@@ -146,7 +146,7 @@ public sealed class SoftwareViewport : Control
                     var c = Project(obj.TransformVertex(obj.Vertices[obj.Indices[tri + 2]]), rotation, viewCenter, _distance, focal, width, height);
                     if (!a.Valid || !b.Valid || !c.Valid) continue;
                     RasterizeTriangle(pixels, depth, width, height, a, b, c, material, texture, rotation, light,
-                        objectIndex == SelectedObjectIndex);
+                        false);
                 }
             }
 

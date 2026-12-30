@@ -79,7 +79,7 @@ public static class SceneExporter
             var metadata = new
             {
                 app = "X Anima",
-                version = "0.3.0",
+                version = "0.4.0",
                 displayName = scene.DisplayName,
                 savedAt = DateTimeOffset.Now,
                 sourcePath = scene.SourcePath,
