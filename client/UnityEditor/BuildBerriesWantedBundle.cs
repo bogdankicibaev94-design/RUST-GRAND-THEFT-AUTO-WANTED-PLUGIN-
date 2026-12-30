@@ -21,7 +21,8 @@ public static class BerriesWantedBundleBuilder
     [MenuItem("Berries Wanted/Build Windows AssetBundle")]
     public static void BuildWindows()
     {
-        string[] assetPaths = new string[ProfileNames.Length];
+        System.Collections.Generic.List<string> assetPaths =
+            new System.Collections.Generic.List<string>();
 
         for (int i = 0; i < ProfileNames.Length; i++)
         {
@@ -30,9 +31,16 @@ public static class BerriesWantedBundleBuilder
 
             if (prefab == null)
             {
-                throw new InvalidOperationException(
-                    "Missing prefab: " + path +
-                    ". Import and rig all five profile prefabs before building.");
+                if (i == 0)
+                {
+                    throw new InvalidOperationException(
+                        "The first model is required: " + path +
+                        ". Import the Special Forces scientist prefab before building.");
+                }
+
+                Debug.LogWarning(
+                    "[BerriesWanted] Optional profile not present yet; skipped: " + path);
+                continue;
             }
 
             SkinnedMeshRenderer[] renderers =
@@ -44,15 +52,18 @@ public static class BerriesWantedBundleBuilder
                     "Prefab has no SkinnedMeshRenderer: " + path);
             }
 
-            assetPaths[i] = path;
+            assetPaths.Add(path);
         }
+
+        if (assetPaths.Count == 0)
+            throw new InvalidOperationException("No valid BerriesWanted model prefabs were found.");
 
         Directory.CreateDirectory(OutputFolder);
 
         AssetBundleBuild build = new AssetBundleBuild
         {
             assetBundleName = BundleName,
-            assetNames = assetPaths
+            assetNames = assetPaths.ToArray()
         };
 
         AssetBundleManifest manifest = BuildPipeline.BuildAssetBundles(
