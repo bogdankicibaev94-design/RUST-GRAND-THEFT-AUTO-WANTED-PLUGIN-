@@ -10,7 +10,7 @@ function Get-DotNetPath {
     if ($command) { return $command.Source }
     $known = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
     if (Test-Path -LiteralPath $known) { return $known }
-    throw '.NET SDK 8 не найден. Ожидался dotnet.exe в PATH или C:\Program Files\dotnet\dotnet.exe.'
+    throw '.NET SDK 8 was not found. Expected dotnet.exe in PATH or C:\Program Files\dotnet\dotnet.exe.'
 }
 
 Write-Host ''
@@ -20,10 +20,10 @@ Write-Host '        Windows x64 self-contained build' -ForegroundColor Gray
 Write-Host '============================================' -ForegroundColor DarkCyan
 Write-Host ''
 
-if (-not (Test-Path -LiteralPath $project)) { throw "Не найден проект приложения: $project" }
+if (-not (Test-Path -LiteralPath $project)) { throw "Application project was not found: $project" }
 $dotnet = Get-DotNetPath
 $sdk = (& $dotnet --version).Trim()
-if ($LASTEXITCODE -ne 0) { throw 'Не удалось определить версию .NET SDK.' }
+if ($LASTEXITCODE -ne 0) { throw 'Could not determine the .NET SDK version.' }
 
 Write-Host "SDK: $sdk"
 Write-Host "Project: $project"
@@ -33,17 +33,17 @@ if (Test-Path -LiteralPath $OutputDirectory) {
     $fullOutput = [IO.Path]::GetFullPath($OutputDirectory)
     $fullSource = [IO.Path]::GetFullPath($PSScriptRoot)
     if (-not $fullOutput.StartsWith($fullSource, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'Для безопасности скрипт может очищать только каталог publish внутри исходного проекта.'
+        throw 'For safety, this script can only clean the publish directory inside the source project.'
     }
     Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
 }
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 
 & $dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:EnableWindowsTargeting=true -o $OutputDirectory
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish завершился с кодом $LASTEXITCODE." }
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE." }
 
 $exe = Join-Path $OutputDirectory 'XAnima.exe'
-if (-not (Test-Path -LiteralPath $exe)) { throw "Сборка завершилась, но XAnima.exe не найден: $exe" }
+if (-not (Test-Path -LiteralPath $exe)) { throw "Build completed, but XAnima.exe was not found: $exe" }
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 $size = [math]::Round((Get-Item -LiteralPath $exe).Length / 1MB, 2)
 @"
