@@ -1,6 +1,9 @@
+param([string]$Commit = '')
+
 $ErrorActionPreference = 'Stop'
 $Repo = 'bogdankicibaev94-design/RUST-GRAND-THEFT-AUTO-WANTED-PLUGIN-'
 $Branch = 'studio/x-anima'
+$SourceRef = if ([string]::IsNullOrWhiteSpace($Commit)) { $Branch } else { $Commit }
 $Desktop = [Environment]::GetFolderPath('Desktop')
 $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\XAnima'
 $BackupRoot = Join-Path $env:LOCALAPPDATA 'XAnima\Backups'
@@ -16,9 +19,9 @@ try {
     New-Item -ItemType Directory -Path $WorkRoot -Force | Out-Null
     "X Anima installer started: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" | Set-Content -LiteralPath $LogPath -Encoding UTF8
 
-    Write-Log '[1/6] Downloading X Anima source from the isolated GitHub branch...'
+    Write-Log "[1/6] Downloading X Anima source snapshot: $SourceRef ..."
     $zip = Join-Path $WorkRoot 'source.zip'
-    $uri = "https://api.github.com/repos/$Repo/zipball/$Branch"
+    $uri = "https://api.github.com/repos/$Repo/zipball/$SourceRef"
     Invoke-WebRequest -Uri $uri -OutFile $zip -UseBasicParsing -Headers @{ 'User-Agent' = 'XAnima-Installer' }
 
     Write-Log '[2/6] Extracting branch snapshot...'

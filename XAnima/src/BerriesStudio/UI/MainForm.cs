@@ -359,7 +359,7 @@ public sealed class MainForm : Form
         using var dialog = new OpenFileDialog
         {
             Title = "Открыть 3D-модель или проект X Anima",
-            Filter = "Поддерживаемые файлы|*.xanima;*.berries3d;*.glb;*.gltf;*.obj;*.blend;*.fbx|Проект X Anima|*.xanima|Старый проект X Anima|*.berries3d|GLB|*.glb|glTF|*.gltf|Wavefront OBJ|*.obj|Blender Project|*.blend|Autodesk FBX|*.fbx|Все файлы|*.*"
+            Filter = "Поддерживаемые файлы|*.xanima;*.berries3d;*.glb;*.gltf;*.obj;*.blend;*.fbx|Проект X Anima|*.xanima|Старый проект Berries Studio|*.berries3d|GLB|*.glb|glTF|*.gltf|Wavefront OBJ|*.obj|Blender Project|*.blend|Autodesk FBX|*.fbx|Все файлы|*.*"
         };
         if (dialog.ShowDialog(this) == DialogResult.OK) LoadSceneFromPath(dialog.FileName);
     }
@@ -402,7 +402,7 @@ public sealed class MainForm : Form
     {
         if (_scene == null) { MessageBox.Show(this, "Сначала открой 3D-модель.", "X Anima", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
         string? path = _currentPath;
-        if (saveAs || string.IsNullOrWhiteSpace(path) || !path.EndsWith(".berries3d", StringComparison.OrdinalIgnoreCase))
+        if (saveAs || string.IsNullOrWhiteSpace(path) || !(path.EndsWith(".berries3d", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".xanima", StringComparison.OrdinalIgnoreCase)))
         {
             using var dialog = new SaveFileDialog { Title = "Сохранить проект X Anima", Filter = "X Anima Project|*.xanima", FileName = SafeFileName(_scene.DisplayName) + ".xanima" };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;

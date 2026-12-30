@@ -103,13 +103,13 @@ public static class SceneExporter
 
     public static SceneData OpenProject(string projectPath)
     {
-        string temp = Path.Combine(Path.GetTempPath(), "BerriesStudio_Project_" + Guid.NewGuid().ToString("N"));
+        string temp = Path.Combine(Path.GetTempPath(), "XAnima_Project_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         try
         {
             ZipFile.ExtractToDirectory(projectPath, temp);
             string obj = Path.Combine(temp, "scene.obj");
-            if (!File.Exists(obj)) throw new InvalidDataException("В проекте .berries3d не найден scene.obj.");
+            if (!File.Exists(obj)) throw new InvalidDataException("В проекте X Anima не найден scene.obj.");
             var scene = SceneImporter.Import(obj);
             scene.SourcePath = Path.GetFullPath(projectPath);
             string metadataPath = Path.Combine(temp, "project.json");
