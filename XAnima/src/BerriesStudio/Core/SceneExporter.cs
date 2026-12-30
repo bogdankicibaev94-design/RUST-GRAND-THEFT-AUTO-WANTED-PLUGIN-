@@ -116,25 +116,33 @@ public static class SceneExporter
             if (File.Exists(metadataPath))
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(metadataPath));
-                if (doc.RootElement.TryGetProperty("displayName", out var name)) scene.DisplayName = name.GetString() ?? scene.DisplayName;
+                if (doc.RootElement.TryGetProperty("displayName", out var name))
+                    scene.DisplayName = name.GetString() ?? scene.DisplayName;
+
                 if (doc.RootElement.TryGetProperty("objects", out var objects) && objects.ValueKind == JsonValueKind.Array)
                 {
                     int count = Math.Min(scene.Objects.Count, objects.GetArrayLength());
                     for (int i = 0; i < count; i++)
-                        if (objects[i].TryGetProperty("Visible", out var visible)) scene.Objects[i].Visible = visible.GetBoolean();
-                        else if (objects[i].TryGetProperty("visible", out visible)) scene.Objects[i].Visible = visible.GetBoolean();
+                    {
+                        if (objects[i].TryGetProperty("Visible", out var visible))
+                            scene.Objects[i].Visible = visible.GetBoolean();
+                        else if (objects[i].TryGetProperty("visible", out visible))
+                            scene.Objects[i].Visible = visible.GetBoolean();
+
                         if (objects[i].TryGetProperty("Position", out var pos))
                             scene.Objects[i].Position = JsonSerializer.Deserialize<System.Numerics.Vector3>(pos.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
                         if (objects[i].TryGetProperty("RotationDegrees", out var rot))
                             scene.Objects[i].RotationDegrees = JsonSerializer.Deserialize<System.Numerics.Vector3>(rot.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
                         if (objects[i].TryGetProperty("Scale", out var scale))
                             scene.Objects[i].Scale = JsonSerializer.Deserialize<System.Numerics.Vector3>(scale.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
+                    }
                 }
-            }
-            if (doc.RootElement.TryGetProperty("animations", out var animations))
-            {
-                var restored = JsonSerializer.Deserialize<List<AnimationClip>>(animations.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
-                if (restored != null) scene.Animations.AddRange(restored);
+
+                if (doc.RootElement.TryGetProperty("animations", out var animations))
+                {
+                    var restored = JsonSerializer.Deserialize<List<AnimationClip>>(animations.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
+                    if (restored != null) scene.Animations.AddRange(restored);
+                }
             }
             // MTL textures are copied into in-memory bitmaps by the importer,
             // so the extracted package can be removed immediately.
