@@ -1,0 +1,9 @@
+Berries Studio 0.1.1
+Target: Windows 11 x64
+Framework: .NET 8 Windows Forms
+NuGet packages: none (built-in .NET APIs only)
+Main model formats: GLB, glTF, OBJ; BLEND/FBX via Blender CLI bridge
+Project format: .berries3d
+Exports: OBJ, GLB, FBX, BLEND
+
+0.1.1 fixes startup crash caused by assigning the bare Keys.F value to ToolStripMenuItem.ShortcutKeys. The Fit Model command now uses Ctrl+F.

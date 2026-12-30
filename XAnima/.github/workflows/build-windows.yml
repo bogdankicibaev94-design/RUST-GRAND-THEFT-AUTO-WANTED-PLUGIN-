@@ -1,0 +1,29 @@
+name: Build Berries Studio
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [berries-studio]
+    paths:
+      - 'BerriesStudio_0.1.1_Source.zip'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Extract source package
+        shell: pwsh
+        run: Expand-Archive -LiteralPath 'BerriesStudio_0.1.1_Source.zip' -DestinationPath '_source' -Force
+      - name: Publish self-contained Windows x64 app
+        shell: pwsh
+        run: dotnet publish '_source/BerriesStudio/src/BerriesStudio/BerriesStudio.csproj' -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -o publish
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BerriesStudio-Windows-x64-0.1.1
+          path: publish/BerriesStudio.exe

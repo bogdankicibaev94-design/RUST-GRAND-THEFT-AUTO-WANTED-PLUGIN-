@@ -1,0 +1,5 @@
+Source product: Berries Studio
+Source version: 0.1.1
+Source SHA256: 264325FC86A863BF0A872143E26BABD2094091BDEA303A08A93B3208F5D36A9F
+Extracted files: 14
+Project: XAnima/src/BerriesStudio/BerriesStudio.csproj
