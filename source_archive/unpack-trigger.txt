@@ -1,1 +1,2 @@
-This file triggers the one-time GitHub Actions source extraction for X Anima. It is not application data.
+This file triggers the one-time GitHub Actions source extraction for X Anima.
+Trigger revision 2.
