@@ -31,22 +31,30 @@ public sealed class MainForm : Form
     private readonly NumericUpDown _rotateZ = new();
     private readonly NumericUpDown _scale = new();
     private readonly ToolStripStatusLabel _status = new("Готово");
+    private readonly AnimationTimelineControl _timeline = new();
+    private readonly System.Windows.Forms.Timer _autoSaveTimer = new();
+    private AnimationClip? _activeClip;
     private readonly TabControl _rightTabs = new();
     private bool _updatingControls;
 
-    private static readonly Color Bg = Color.FromArgb(25, 27, 32);
-    private static readonly Color PanelBg = Color.FromArgb(34, 37, 44);
-    private static readonly Color Panel2 = Color.FromArgb(43, 46, 54);
-    private static readonly Color Accent = Color.FromArgb(174, 45, 55);
-    private static readonly Color UiText = Color.FromArgb(232, 234, 239);
-    private static readonly Color Muted = Color.FromArgb(162, 168, 180);
+    private static Color Bg = Color.FromArgb(19, 24, 32);
+    private static Color PanelBg = Color.FromArgb(27, 33, 43);
+    private static Color Panel2 = Color.FromArgb(38, 47, 61);
+    private static Color Accent = Color.FromArgb(45, 125, 196);
+    private static Color UiText = Color.FromArgb(235, 239, 246);
+    private static Color Muted = Color.FromArgb(157, 172, 190);
 
     private readonly string? _initialFile;
+    private readonly bool _createNewProject;
+    private readonly string? _projectName;
 
-    public MainForm(string? initialFile = null)
+    public MainForm(string? initialFile = null, bool createNewProject = false, string? projectName = null)
     {
         _initialFile = initialFile;
-        Text = "Berries Studio 0.1.1 — редактор 3D-моделей";
+        _createNewProject = createNewProject;
+        _projectName = projectName;
+        ApplySavedTheme();
+        Text = "X Anima 0.2.0 — 3D & Animation Studio";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(1120, 720);
         Size = new Size(1480, 920);
@@ -55,9 +63,35 @@ public sealed class MainForm : Form
         Font = new Font("Segoe UI", 9f);
         BuildInterface();
         UpdateUiForScene();
+        _timeline.FrameChanged += frame =>
+        {
+            if (_scene == null || _activeClip == null) return;
+            _activeClip.Apply(_scene, frame);
+            _viewport.InvalidateFrame();
+            UpdateObjectInfo();
+        };
+        _timeline.AddKeyframeRequested += AddAnimationKeyframe;
+        _timeline.DeleteKeyframeRequested += DeleteAnimationKeyframe;
+        _timeline.AddClipRequested += AddAnimationClip;
+        _autoSaveTimer.Tick += (_, _) => AutoSaveCurrentScene();
+        ConfigureAutoSave();
+        FormClosed += (_, _) => { _autoSaveTimer.Stop(); _autoSaveTimer.Dispose(); };
         Shown += (_, _) =>
         {
-            if (!string.IsNullOrWhiteSpace(_initialFile) && File.Exists(_initialFile)) LoadSceneFromPath(_initialFile);
+            if (!string.IsNullOrWhiteSpace(_initialFile) && File.Exists(_initialFile))
+                LoadSceneFromPath(_initialFile);
+            else if (_createNewProject)
+            {
+                _scene = CreateConfiguredStarterScene(_projectName ?? "Untitled Project");
+                _currentPath = null;
+                UpdateUiForScene();
+                SetStatus("Новый проект создан. Добавь ключевые кадры, чтобы оживить объект.");
+            }
+            else
+            {
+                _scene = CreateConfiguredStarterScene();
+                UpdateUiForScene();
+            }
         };
     }
 
@@ -81,7 +115,9 @@ public sealed class MainForm : Form
         root.Controls.Add(workspace, 0, 1);
 
         workspace.Controls.Add(BuildObjectPanel(), 0, 0);
-        var viewportHost = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(18, 20, 24), Padding = new Padding(1), Margin = new Padding(3) };
+        var viewportHost = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.FromArgb(18, 22, 29), Padding = new Padding(1), Margin = new Padding(3) };
+        viewportHost.RowStyles.Add(new RowStyle(SizeType.Percent, 76));
+        viewportHost.RowStyles.Add(new RowStyle(SizeType.Percent, 24));
         _viewport.Dock = DockStyle.Fill;
         _viewport.ViewChanged += (_, _) => { };
         _viewport.AllowDrop = true;
@@ -90,14 +126,16 @@ public sealed class MainForm : Form
         {
             if (e.Data?.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0) LoadSceneFromPath(files[0]);
         };
-        viewportHost.Controls.Add(_viewport);
+        _timeline.Dock = DockStyle.Fill;
+        viewportHost.Controls.Add(_viewport, 0, 0);
+        viewportHost.Controls.Add(_timeline, 0, 1);
         workspace.Controls.Add(viewportHost, 1, 0);
         workspace.Controls.Add(BuildPropertiesPanel(), 2, 0);
 
         var status = new StatusStrip { Dock = DockStyle.Bottom, BackColor = PanelBg, ForeColor = Muted, SizingGrip = false };
         status.Items.Add(_status);
         status.Items.Add(new ToolStripStatusLabel { Spring = true });
-        status.Items.Add(new ToolStripStatusLabel("BERRIES STUDIO  •  v0.1.1") { ForeColor = Color.FromArgb(207, 123, 130) });
+        status.Items.Add(new ToolStripStatusLabel("X ANIMA  •  v0.2.0") { ForeColor = Color.FromArgb(95, 165, 225) });
         root.Controls.Add(status, 0, 2);
     }
 
@@ -105,7 +143,8 @@ public sealed class MainForm : Form
     {
         var menu = new MenuStrip { BackColor = PanelBg, ForeColor = UiText, Dock = DockStyle.Top, Padding = new Padding(8, 4, 8, 4), Renderer = new DarkMenuRenderer() };
         var file = new ToolStripMenuItem("Файл");
-        file.DropDownItems.Add(new ToolStripMenuItem("Открыть модель…", null, (_, _) => OpenScene()) { ShortcutKeys = Keys.Control | Keys.O });
+        file.DropDownItems.Add(new ToolStripMenuItem("Новый проект", null, (_, _) => StartNewProject()) { ShortcutKeys = Keys.Control | Keys.N });
+        file.DropDownItems.Add(new ToolStripMenuItem("Открыть модель / проект…", null, (_, _) => OpenScene()) { ShortcutKeys = Keys.Control | Keys.O });
         file.DropDownItems.Add(new ToolStripMenuItem("Сохранить проект", null, (_, _) => SaveProject(false)) { ShortcutKeys = Keys.Control | Keys.S });
         file.DropDownItems.Add("Сохранить проект как…", null, (_, _) => SaveProject(true));
         file.DropDownItems.Add(new ToolStripSeparator());
@@ -114,6 +153,8 @@ public sealed class MainForm : Form
         file.DropDownItems.Add("Экспортировать FBX…", null, (_, _) => ExportFbx());
         file.DropDownItems.Add("Сохранить как Blender .blend…", null, (_, _) => ExportBlend());
         file.DropDownItems.Add(new ToolStripSeparator());
+        file.DropDownItems.Add(new ToolStripSeparator());
+        file.DropDownItems.Add("Настройки…", null, (_, _) => OpenSettings());
         file.DropDownItems.Add("Выход", null, (_, _) => Close());
         var edit = new ToolStripMenuItem("Правка");
         edit.DropDownItems.Add("Пересчитать нормали граней", null, (_, _) => RecalculateNormals());
@@ -121,21 +162,29 @@ public sealed class MainForm : Form
         var view = new ToolStripMenuItem("Вид");
         view.DropDownItems.Add(new ToolStripMenuItem("Вписать модель в окно", null, (_, _) => _viewport.FitScene()) { ShortcutKeys = Keys.Control | Keys.F });
         view.DropDownItems.Add("Каркас", null, (_, _) => ToggleWireframe());
-        menu.Items.AddRange(new ToolStripItem[] { file, edit, view });
+        var animation = new ToolStripMenuItem("Анимация");
+        animation.DropDownItems.Add("Добавить ключевой кадр", null, (_, _) => AddAnimationKeyframe());
+        animation.DropDownItems.Add("Удалить ключевой кадр", null, (_, _) => DeleteAnimationKeyframe());
+        animation.DropDownItems.Add("Новый клип", null, (_, _) => AddAnimationClip());
+        var help = new ToolStripMenuItem("Справка");
+        help.DropDownItems.Add("О X Anima", null, (_, _) => MessageBox.Show(this, "X Anima 0.2.0\n3D Character & Animation Studio", "О программе", MessageBoxButtons.OK, MessageBoxIcon.Information));
+        menu.Items.AddRange(new ToolStripItem[] { file, edit, view, animation, help });
         return menu;
     }
 
     private Control BuildToolbar()
     {
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(8, 3, 8, 8), BackColor = PanelBg, FlowDirection = FlowDirection.LeftToRight };
-        bar.Controls.Add(MakeButton("Открыть модель", OpenScene, Accent));
-        bar.Controls.Add(MakeButton("Сохранить проект", () => SaveProject(false)));
-        bar.Controls.Add(MakeButton("Экспорт OBJ", ExportObj));
-        bar.Controls.Add(new Panel { Width = 1, Height = 28, BackColor = Color.FromArgb(70, 74, 84), Margin = new Padding(8, 4, 8, 0) });
-        bar.Controls.Add(MakeButton("Вписать", () => _viewport.FitScene()));
-        bar.Controls.Add(MakeButton("Каркас", ToggleWireframe));
-        bar.Controls.Add(MakeButton("Пересчитать нормали", RecalculateNormals));
-        bar.Controls.Add(MakeButton("Непрозрачность", MakeMaterialOpaque));
+        bar.Controls.Add(MakeButton("Home", () => { _rightTabs.SelectedIndex = 0; _viewport.FitScene(); }, Accent));
+        bar.Controls.Add(MakeButton("Model", () => _rightTabs.SelectedIndex = 0));
+        bar.Controls.Add(MakeButton("Materials", () => _rightTabs.SelectedIndex = 1));
+        bar.Controls.Add(MakeButton("UV & Texture", () => _rightTabs.SelectedIndex = 2));
+        bar.Controls.Add(MakeButton("Animation", () => { _timeline.Focus(); SetStatus("Выбери объект, кадр и нажми + Key."); }));
+        bar.Controls.Add(MakeButton("Render", () => SetStatus("Рендер-модуль будет добавлен отдельным этапом.")));
+        bar.Controls.Add(new Panel { Width = 1, Height = 28, BackColor = Color.FromArgb(70, 82, 98), Margin = new Padding(8, 4, 8, 0) });
+        bar.Controls.Add(MakeButton("Open", OpenScene));
+        bar.Controls.Add(MakeButton("Save", () => SaveProject(false)));
+        bar.Controls.Add(MakeButton("Settings", OpenSettings));
         return bar;
     }
 
@@ -164,6 +213,9 @@ public sealed class MainForm : Form
                 var obj = _scene.Objects[index];
                 _selectedMaterial = Math.Clamp(obj.MaterialIndex, 0, Math.Max(0, _scene.Materials.Count - 1));
                 UpdateMaterialControls();
+                LoadObjectTransformControls(obj);
+                _timeline.SelectedObjectIndex = index;
+                _timeline.RefreshTimeline();
                 UpdateObjectInfo();
                 _viewport.InvalidateFrame();
             }
@@ -306,8 +358,8 @@ public sealed class MainForm : Form
     {
         using var dialog = new OpenFileDialog
         {
-            Title = "Открыть 3D-модель или проект Berries Studio",
-            Filter = "Поддерживаемые файлы|*.glb;*.gltf;*.obj;*.blend;*.fbx;*.berries3d|GLB|*.glb|glTF|*.gltf|Wavefront OBJ|*.obj|Blender Project|*.blend|Autodesk FBX|*.fbx|Berries Studio Project|*.berries3d|Все файлы|*.*"
+            Title = "Открыть 3D-модель или проект X Anima",
+            Filter = "Поддерживаемые файлы|*.xanima;*.berries3d;*.glb;*.gltf;*.obj;*.blend;*.fbx|Проект X Anima|*.xanima|Старый проект X Anima|*.berries3d|GLB|*.glb|glTF|*.gltf|Wavefront OBJ|*.obj|Blender Project|*.blend|Autodesk FBX|*.fbx|Все файлы|*.*"
         };
         if (dialog.ShowDialog(this) == DialogResult.OK) LoadSceneFromPath(dialog.FileName);
     }
@@ -318,7 +370,7 @@ public sealed class MainForm : Form
         {
             Cursor = Cursors.WaitCursor;
             SceneData loaded;
-            if (Path.GetExtension(path).Equals(".berries3d", StringComparison.OrdinalIgnoreCase)) loaded = SceneExporter.OpenProject(path);
+            if (Path.GetExtension(path).Equals(".berries3d", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".xanima", StringComparison.OrdinalIgnoreCase)) loaded = SceneExporter.OpenProject(path);
             else if (Path.GetExtension(path).Equals(".blend", StringComparison.OrdinalIgnoreCase))
             {
                 string converted = BlenderBridge.ConvertBlendToGlb(path);
@@ -339,6 +391,7 @@ public sealed class MainForm : Form
             _scene = loaded;
             _currentPath = path;
             UpdateUiForScene();
+            XAnimaSettings.Load().AddRecent(path);
             SetStatus($"Загружено: {Path.GetFileName(path)} • {_scene.Objects.Count} объектов • {_scene.TriangleCount:N0} треугольников");
         }
         catch (Exception ex) { ShowError("Не удалось открыть модель", ex); }
@@ -347,11 +400,11 @@ public sealed class MainForm : Form
 
     private void SaveProject(bool saveAs)
     {
-        if (_scene == null) { MessageBox.Show(this, "Сначала открой 3D-модель.", "Berries Studio", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        if (_scene == null) { MessageBox.Show(this, "Сначала открой 3D-модель.", "X Anima", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
         string? path = _currentPath;
         if (saveAs || string.IsNullOrWhiteSpace(path) || !path.EndsWith(".berries3d", StringComparison.OrdinalIgnoreCase))
         {
-            using var dialog = new SaveFileDialog { Title = "Сохранить проект Berries Studio", Filter = "Berries Studio Project|*.berries3d", FileName = SafeFileName(_scene.DisplayName) + ".berries3d" };
+            using var dialog = new SaveFileDialog { Title = "Сохранить проект X Anima", Filter = "X Anima Project|*.xanima", FileName = SafeFileName(_scene.DisplayName) + ".xanima" };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
             path = dialog.FileName;
         }
@@ -359,6 +412,7 @@ public sealed class MainForm : Form
         {
             SceneExporter.SaveProject(_scene, path!);
             _currentPath = path;
+            XAnimaSettings.Load().AddRecent(path);
             SetStatus("Проект сохранён: " + Path.GetFileName(path));
         }
         catch (Exception ex) { ShowError("Не удалось сохранить проект", ex); }
@@ -431,6 +485,58 @@ public sealed class MainForm : Form
         catch (Exception ex) { ShowError("Не удалось сохранить текстуру", ex); }
     }
 
+    private void ConfigureAutoSave()
+    {
+        _autoSaveTimer.Stop();
+        var settings = XAnimaSettings.Load();
+        if (!settings.AutoSaveEnabled) return;
+        _autoSaveTimer.Interval = Math.Clamp(settings.AutoSaveMinutes, 1, 60) * 60 * 1000;
+        _autoSaveTimer.Start();
+    }
+
+    private void AutoSaveCurrentScene()
+    {
+        if (_scene == null || _scene.Objects.Count == 0) return;
+        try
+        {
+            string folder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "XAnima", "Autosaves");
+            Directory.CreateDirectory(folder);
+            string file = SafeFileName(_scene.DisplayName) + "_autosave.xanima";
+            string path = Path.Combine(folder, file);
+            SceneExporter.SaveProject(_scene, path);
+            _status.Text = "Автосохранение выполнено: " + DateTime.Now.ToString("HH:mm:ss");
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Автосохранение не удалось: " + ex.Message;
+        }
+    }
+
+    private static void ApplySavedTheme()
+    {
+        var settings = XAnimaSettings.Load();
+        if (settings.Theme == "Light")
+        {
+            Bg = Color.FromArgb(239, 243, 248);
+            PanelBg = Color.FromArgb(250, 252, 255);
+            Panel2 = Color.FromArgb(225, 233, 243);
+            UiText = Color.FromArgb(31, 41, 55);
+            Muted = Color.FromArgb(95, 110, 128);
+        }
+        else
+        {
+            Bg = Color.FromArgb(19, 24, 32);
+            PanelBg = Color.FromArgb(27, 33, 43);
+            Panel2 = Color.FromArgb(38, 47, 61);
+            UiText = Color.FromArgb(235, 239, 246);
+            Muted = Color.FromArgb(157, 172, 190);
+        }
+        try { Accent = ColorTranslator.FromHtml(settings.AccentColor); }
+        catch { Accent = Color.FromArgb(45, 125, 196); }
+    }
+
     private static void ConfigureTransformInput(NumericUpDown input, decimal min, decimal max, decimal value, int decimals)
     {
         input.Minimum = min; input.Maximum = max; input.Value = value;
@@ -453,29 +559,107 @@ public sealed class MainForm : Form
             SetStatus("Сначала выбери объект в списке слева."); return;
         }
         var obj = _scene.Objects[_viewport.SelectedObjectIndex];
-        if (obj.Vertices.Length == 0) return;
-        Vector3 center = Vector3.Zero;
-        foreach (var vertex in obj.Vertices) center += vertex.Position;
-        center /= obj.Vertices.Length;
-        float radians = MathF.PI / 180f;
-        Quaternion rotation = Quaternion.CreateFromYawPitchRoll((float)_rotateY.Value * radians, (float)_rotateX.Value * radians, (float)_rotateZ.Value * radians);
-        float scale = (float)_scale.Value;
-        Vector3 move = new((float)_moveX.Value, (float)_moveY.Value, (float)_moveZ.Value);
-        for (int i = 0; i < obj.Vertices.Length; i++)
-        {
-            var vertex = obj.Vertices[i];
-            vertex.Position = center + Vector3.Transform((vertex.Position - center) * scale, rotation) + move;
-            Vector3 normal = Vector3.Transform(vertex.Normal, rotation);
-            vertex.Normal = normal.LengthSquared() > 0.0001f ? Vector3.Normalize(normal) : Vector3.UnitY;
-            obj.Vertices[i] = vertex;
-        }
-        _moveX.Value = _moveY.Value = _moveZ.Value = 0;
-        _rotateX.Value = _rotateY.Value = _rotateZ.Value = 0;
-        _scale.Value = 1;
+        obj.Position = new Vector3((float)_moveX.Value, (float)_moveY.Value, (float)_moveZ.Value);
+        obj.RotationDegrees = new Vector3((float)_rotateX.Value, (float)_rotateY.Value, (float)_rotateZ.Value);
+        obj.Scale = new Vector3((float)_scale.Value);
         _viewport.FitScene();
+        _timeline.RefreshTimeline();
         UpdateObjectInfo();
-        SetStatus("Трансформация применена к выбранному объекту.");
+        SetStatus("Трансформация обновлена. Добавь ключевой кадр, чтобы записать её в анимацию.");
     }
+
+    private void LoadObjectTransformControls(SceneObject obj)
+    {
+        _updatingControls = true;
+        try
+        {
+            _moveX.Value = ClampDecimal((decimal)obj.Position.X, _moveX.Minimum, _moveX.Maximum);
+            _moveY.Value = ClampDecimal((decimal)obj.Position.Y, _moveY.Minimum, _moveY.Maximum);
+            _moveZ.Value = ClampDecimal((decimal)obj.Position.Z, _moveZ.Minimum, _moveZ.Maximum);
+            _rotateX.Value = ClampDecimal((decimal)obj.RotationDegrees.X, _rotateX.Minimum, _rotateX.Maximum);
+            _rotateY.Value = ClampDecimal((decimal)obj.RotationDegrees.Y, _rotateY.Minimum, _rotateY.Maximum);
+            _rotateZ.Value = ClampDecimal((decimal)obj.RotationDegrees.Z, _rotateZ.Minimum, _rotateZ.Maximum);
+            _scale.Value = ClampDecimal((decimal)obj.Scale.X, _scale.Minimum, _scale.Maximum);
+        }
+        finally { _updatingControls = false; }
+    }
+
+    private static decimal ClampDecimal(decimal value, decimal min, decimal max) => Math.Min(max, Math.Max(min, value));
+
+    private void AddAnimationKeyframe()
+    {
+        if (_scene == null || _viewport.SelectedObjectIndex < 0 || _viewport.SelectedObjectIndex >= _scene.Objects.Count)
+        {
+            SetStatus("Выбери объект сцены, чтобы записать ключевой кадр."); return;
+        }
+        _activeClip ??= _scene.Animations.FirstOrDefault();
+        if (_activeClip == null)
+        {
+            AddAnimationClip();
+            _activeClip = _scene.Animations.FirstOrDefault();
+        }
+        if (_activeClip == null) return;
+        var obj = _scene.Objects[_viewport.SelectedObjectIndex];
+        _activeClip.AddOrReplaceKeyframe(_viewport.SelectedObjectIndex, obj, _timeline.CurrentFrame);
+        _timeline.RefreshTimeline();
+        SetStatus($"Ключевой кадр записан: {obj.Name}, кадр {_timeline.CurrentFrame}.");
+    }
+
+    private void DeleteAnimationKeyframe()
+    {
+        if (_activeClip == null || _viewport.SelectedObjectIndex < 0) { SetStatus("Нет выбранного объекта или анимации."); return; }
+        bool removed = _activeClip.RemoveKeyframe(_viewport.SelectedObjectIndex, _timeline.CurrentFrame);
+        _timeline.RefreshTimeline();
+        SetStatus(removed ? "Ключевой кадр удалён." : "На текущем кадре нет ключевого кадра выбранного объекта.");
+    }
+
+    private void AddAnimationClip()
+    {
+        if (_scene == null) { SetStatus("Сначала создай или открой сцену."); return; }
+        int number = _scene.Animations.Count + 1;
+        var settings = XAnimaSettings.Load();
+        var clip = new AnimationClip { Name = $"Animation {number:00}", FramesPerSecond = settings.DefaultFps, DurationFrames = settings.DefaultDurationFrames };
+        _scene.Animations.Add(clip);
+        _activeClip = clip;
+        _timeline.SetActiveClip(clip);
+        SetStatus($"Создан новый клип: {clip.Name}.");
+    }
+
+    private void OpenSettings()
+    {
+        var settings = XAnimaSettings.Load();
+        using var form = new SettingsForm(settings);
+        if (form.ShowDialog(this) == DialogResult.OK)
+        {
+            ApplySavedTheme();
+            BackColor = Bg;
+            ConfigureAutoSave();
+            SetStatus("Настройки сохранены. Некоторые изменения применятся после перезапуска X Anima.");
+        }
+    }
+
+    private static SceneData CreateConfiguredStarterScene(string name = "Untitled Project")
+    {
+        var scene = SceneFactory.CreateStarterScene(name);
+        var settings = XAnimaSettings.Load();
+        foreach (var clip in scene.Animations)
+        {
+            clip.FramesPerSecond = settings.DefaultFps;
+            clip.DurationFrames = settings.DefaultDurationFrames;
+        }
+        return scene;
+    }
+
+    private void StartNewProject()
+    {
+        if (MessageBox.Show(this, "Создать новую сцену? Несохранённые изменения останутся в текущем окне до его закрытия.", "Новый проект", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            return;
+        _scene = CreateConfiguredStarterScene("Untitled Project");
+        _currentPath = null;
+        UpdateUiForScene();
+        SetStatus("Новый проект создан.");
+    }
+
 
     private void DarkenTexture()
     {
@@ -585,6 +769,7 @@ public sealed class MainForm : Form
         try
         {
             _objectTree.BeginUpdate(); _objectTree.Nodes.Clear();
+            if (_scene != null && _scene.Animations.Count == 0) _scene.Animations.Add(new AnimationClip());
             if (_scene != null)
             {
                 foreach (var obj in _scene.Objects)
@@ -593,11 +778,14 @@ public sealed class MainForm : Form
                     _objectTree.Nodes.Add(node);
                 }
                 if (_objectTree.Nodes.Count > 0) _objectTree.SelectedNode = _objectTree.Nodes[0];
-                Text = $"{_scene.DisplayName} — Berries Studio 0.1";
+                Text = $"{_scene.DisplayName} — X Anima 0.2.0";
             }
-            else Text = "Berries Studio 0.1.1 — редактор 3D-моделей";
+            else Text = "X Anima 0.2.0 — 3D & Animation Studio";
             _objectTree.EndUpdate();
             _viewport.SetScene(_scene);
+            _timeline.SetScene(_scene);
+            _activeClip = _scene?.Animations.FirstOrDefault();
+            _timeline.SelectedObjectIndex = _viewport.SelectedObjectIndex;
             _selectedMaterial = 0;
             _materialCombo.Items.Clear();
             if (_scene != null)
@@ -642,7 +830,7 @@ public sealed class MainForm : Form
             _objectInfo.Text = "Модель не загружена"; return;
         }
         var obj = _scene.Objects[_viewport.SelectedObjectIndex];
-        _objectInfo.Text = $"Имя: {obj.Name}\n\nВершин: {obj.Vertices.Length:N0}\nТреугольников: {obj.Indices.Length / 3:N0}\nМатериал: {(_scene.Materials.Count > obj.MaterialIndex ? _scene.Materials[obj.MaterialIndex].Name : "—")}\n\nУправление:\nЛКМ — вращение\nПКМ — перемещение\nКолесо — масштаб";
+        _objectInfo.Text = $"Имя: {obj.Name}\n\nВершин: {obj.Vertices.Length:N0}\nТреугольников: {obj.Indices.Length / 3:N0}\nМатериал: {(_scene.Materials.Count > obj.MaterialIndex ? _scene.Materials[obj.MaterialIndex].Name : "—")}\n\nПозиция: {obj.Position.X:0.##}, {obj.Position.Y:0.##}, {obj.Position.Z:0.##}\nПоворот: {obj.RotationDegrees.X:0.#}°, {obj.RotationDegrees.Y:0.#}°, {obj.RotationDegrees.Z:0.#}°\nМасштаб: {obj.Scale.X:0.##}\n\nЛКМ — вращение вида\nПКМ — перемещение вида\nКолесо — масштаб";
     }
 
     private MaterialData? GetMaterial() => _scene != null && _selectedMaterial >= 0 && _selectedMaterial < _scene.Materials.Count ? _scene.Materials[_selectedMaterial] : null;
@@ -655,7 +843,7 @@ public sealed class MainForm : Form
         return result;
     }
 
-    private static string SafeFileName(string name) { foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_'); return string.IsNullOrWhiteSpace(name) ? "BerriesScene" : name; }
+    private static string SafeFileName(string name) { foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_'); return string.IsNullOrWhiteSpace(name) ? "XAnimaScene" : name; }
 
     private static TabPage NewTab(string text) => new(text) { BackColor = PanelBg, ForeColor = UiText, Padding = new Padding(3) };
     private static FlowLayoutPanel VerticalLayout() => new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(5), BackColor = PanelBg };
@@ -673,7 +861,7 @@ public sealed class MainForm : Form
     {
         button.FlatStyle = FlatStyle.Flat;
         button.FlatAppearance.BorderColor = Color.FromArgb(70, 75, 86);
-        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(72, 53, 60);
+        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(55, 87, 120);
         button.BackColor = back;
         button.ForeColor = UiText;
         button.Cursor = Cursors.Hand;
@@ -682,7 +870,9 @@ public sealed class MainForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == (Keys.Control | Keys.N)) { StartNewProject(); return true; }
         if (keyData == (Keys.Control | Keys.O)) { OpenScene(); return true; }
+        if (keyData == (Keys.Control | Keys.K)) { AddAnimationKeyframe(); return true; }
         if (keyData == (Keys.Control | Keys.S)) { SaveProject(false); return true; }
         if (keyData == Keys.F) { _viewport.FitScene(); return true; }
         return base.ProcessCmdKey(ref msg, keyData);
@@ -693,7 +883,7 @@ public sealed class MainForm : Form
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { using var b = new SolidBrush(PanelBg); e.Graphics.FillRectangle(b, e.AffectedBounds); }
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
-            if (e.Item.Selected || e.Item.Pressed) using (var b = new SolidBrush(Color.FromArgb(73, 43, 50))) e.Graphics.FillRectangle(b, new Rectangle(Point.Empty, e.Item.Size));
+            if (e.Item.Selected || e.Item.Pressed) using (var b = new SolidBrush(Color.FromArgb(48, 77, 108))) e.Graphics.FillRectangle(b, new Rectangle(Point.Empty, e.Item.Size));
         }
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {

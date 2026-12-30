@@ -13,37 +13,33 @@ internal static class Program
         Application.ThreadException += (_, e) =>
         {
             WriteCrashLog(e.Exception);
-            MessageBox.Show(
-                $"Berries Studio столкнулась с ошибкой.\n\nПодробности сохранены в журнале:\n{GetLogPath()}",
-                "Berries Studio — ошибка",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
+            MessageBox.Show($"X Anima столкнулась с ошибкой.\n\nПодробности: {GetLogPath()}",
+                "X Anima — ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
-            if (e.ExceptionObject is Exception exception)
-                WriteCrashLog(exception);
+            if (e.ExceptionObject is Exception exception) WriteCrashLog(exception);
         };
 
         try
         {
             string? initialFile = args.Length > 0 ? args[0] : null;
-            Application.Run(new UI.MainForm(initialFile));
+            if (!string.IsNullOrWhiteSpace(initialFile))
+                Application.Run(new UI.MainForm(initialFile));
+            else
+                Application.Run(new UI.WelcomeForm());
         }
         catch (Exception exception)
         {
             WriteCrashLog(exception);
-            MessageBox.Show(
-                $"Не удалось запустить Berries Studio.\n\n{exception.Message}\n\nЖурнал: {GetLogPath()}",
-                "Berries Studio — ошибка запуска",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
+            MessageBox.Show($"Не удалось запустить X Anima.\n\n{exception.Message}\n\nЖурнал: {GetLogPath()}",
+                "X Anima — ошибка запуска", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
     private static string GetLogPath() => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "BerriesStudio", "Logs", "crash.log");
+        "XAnima", "Logs", "crash.log");
 
     private static void WriteCrashLog(Exception exception)
     {
@@ -51,13 +47,8 @@ internal static class Program
         {
             string path = GetLogPath();
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.AppendAllText(path,
-                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}]\r\n{exception}\r\n\r\n",
-                Encoding.UTF8);
+            File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}]\r\n{exception}\r\n\r\n", Encoding.UTF8);
         }
-        catch
-        {
-            // Crash logging must never hide the original application error.
-        }
+        catch { }
     }
 }

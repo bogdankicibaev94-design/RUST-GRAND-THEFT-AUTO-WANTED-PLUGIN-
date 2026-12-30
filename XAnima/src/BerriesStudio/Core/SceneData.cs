@@ -7,6 +7,7 @@ public sealed class SceneData
 {
     public List<SceneObject> Objects { get; } = new();
     public List<MaterialData> Materials { get; } = new();
+    public List<AnimationClip> Animations { get; } = new();
     public string SourcePath { get; set; } = "";
     public string DisplayName { get; set; } = "Новая сцена";
 
@@ -50,8 +51,9 @@ public sealed class SceneData
         foreach (var obj in Objects.Where(o => o.Visible))
         foreach (var v in obj.Vertices)
         {
-            min = Vector3.Min(min, v.Position);
-            max = Vector3.Max(max, v.Position);
+            Vector3 world = obj.TransformPoint(v.Position);
+            min = Vector3.Min(min, world);
+            max = Vector3.Max(max, world);
             any = true;
         }
         if (!any) return (Vector3.Zero, 2f);
@@ -68,6 +70,36 @@ public sealed class SceneObject
     public int[] Indices { get; set; } = Array.Empty<int>();
     public int MaterialIndex { get; set; }
     public bool Visible { get; set; } = true;
+    public Vector3 Position { get; set; } = Vector3.Zero;
+    public Vector3 RotationDegrees { get; set; } = Vector3.Zero;
+    public Vector3 Scale { get; set; } = Vector3.One;
+
+    public Matrix4x4 GetTransformMatrix()
+    {
+        const float radians = MathF.PI / 180f;
+        Quaternion rotation = Quaternion.CreateFromYawPitchRoll(
+            RotationDegrees.Y * radians,
+            RotationDegrees.X * radians,
+            RotationDegrees.Z * radians);
+        return Matrix4x4.CreateScale(Scale)
+             * Matrix4x4.CreateFromQuaternion(rotation)
+             * Matrix4x4.CreateTranslation(Position);
+    }
+
+    public Vector3 TransformPoint(Vector3 point) => Vector3.Transform(point, GetTransformMatrix());
+
+    public VertexData TransformVertex(VertexData vertex)
+    {
+        Matrix4x4 matrix = GetTransformMatrix();
+        vertex.Position = Vector3.Transform(vertex.Position, matrix);
+        if (Matrix4x4.Invert(matrix, out Matrix4x4 inverse))
+        {
+            Matrix4x4 normalMatrix = Matrix4x4.Transpose(inverse);
+            Vector3 normal = Vector3.TransformNormal(vertex.Normal, normalMatrix);
+            vertex.Normal = normal.LengthSquared() > 1e-12f ? Vector3.Normalize(normal) : Vector3.UnitY;
+        }
+        return vertex;
+    }
 }
 
 public struct VertexData

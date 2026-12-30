@@ -141,9 +141,9 @@ public sealed class SoftwareViewport : Control
 
                 for (int tri = 0; tri + 2 < obj.Indices.Length; tri += 3)
                 {
-                    var a = Project(obj.Vertices[obj.Indices[tri]], rotation, viewCenter, _distance, focal, width, height);
-                    var b = Project(obj.Vertices[obj.Indices[tri + 1]], rotation, viewCenter, _distance, focal, width, height);
-                    var c = Project(obj.Vertices[obj.Indices[tri + 2]], rotation, viewCenter, _distance, focal, width, height);
+                    var a = Project(obj.TransformVertex(obj.Vertices[obj.Indices[tri]]), rotation, viewCenter, _distance, focal, width, height);
+                    var b = Project(obj.TransformVertex(obj.Vertices[obj.Indices[tri + 1]]), rotation, viewCenter, _distance, focal, width, height);
+                    var c = Project(obj.TransformVertex(obj.Vertices[obj.Indices[tri + 2]]), rotation, viewCenter, _distance, focal, width, height);
                     if (!a.Valid || !b.Valid || !c.Valid) continue;
                     RasterizeTriangle(pixels, depth, width, height, a, b, c, material, texture, rotation, light,
                         objectIndex == SelectedObjectIndex);
@@ -168,9 +168,9 @@ public sealed class SoftwareViewport : Control
             foreach (var obj in _scene.Objects.Where(o => o.Visible))
             for (int i = 0; i + 2 < obj.Indices.Length; i += 3)
             {
-                var a = Project(obj.Vertices[obj.Indices[i]], rotation, viewCenter, _distance, focal, width, height);
-                var b = Project(obj.Vertices[obj.Indices[i + 1]], rotation, viewCenter, _distance, focal, width, height);
-                var c = Project(obj.Vertices[obj.Indices[i + 2]], rotation, viewCenter, _distance, focal, width, height);
+                var a = Project(obj.TransformVertex(obj.Vertices[obj.Indices[i]]), rotation, viewCenter, _distance, focal, width, height);
+                var b = Project(obj.TransformVertex(obj.Vertices[obj.Indices[i + 1]]), rotation, viewCenter, _distance, focal, width, height);
+                var c = Project(obj.TransformVertex(obj.Vertices[obj.Indices[i + 2]]), rotation, viewCenter, _distance, focal, width, height);
                 if (a.Valid && b.Valid && c.Valid) { g.DrawLine(pen, a.X, a.Y, b.X, b.Y); g.DrawLine(pen, b.X, b.Y, c.X, c.Y); g.DrawLine(pen, c.X, c.Y, a.X, a.Y); }
             }
         }

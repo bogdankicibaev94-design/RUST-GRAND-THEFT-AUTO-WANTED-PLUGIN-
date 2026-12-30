@@ -7,7 +7,7 @@ namespace BerriesStudio.Core;
 
 public static class SceneExporter
 {
-    public static void ExportObj(SceneData scene, string objPath, bool includeHidden = false)
+    public static void ExportObj(SceneData scene, string objPath, bool includeHidden = false, bool applyTransforms = true)
     {
         string full = Path.GetFullPath(objPath);
         string folder = Path.GetDirectoryName(full)!;
@@ -18,7 +18,7 @@ public static class SceneExporter
 
         using (var sw = new StreamWriter(full, false, new System.Text.UTF8Encoding(false)))
         {
-            sw.WriteLine("# Berries Studio OBJ export");
+            sw.WriteLine("# X Anima OBJ export");
             sw.WriteLine("mtllib " + mtlName);
             int vertexOffset = 1;
             foreach (var obj in scene.Objects.Where(o => includeHidden || o.Visible))
@@ -28,9 +28,17 @@ public static class SceneExporter
                 int matIndex = Math.Clamp(obj.MaterialIndex, 0, Math.Max(0, scene.Materials.Count - 1));
                 string matName = scene.Materials.Count > 0 ? scene.Materials[matIndex].Name : "Default";
                 sw.WriteLine("usemtl " + SafeName(matName));
-                foreach (var v in obj.Vertices) sw.WriteLine(FormattableString.Invariant($"v {v.Position.X} {v.Position.Y} {v.Position.Z}"));
+                foreach (var raw in obj.Vertices)
+                {
+                    var v = applyTransforms ? obj.TransformVertex(raw) : raw;
+                    sw.WriteLine(FormattableString.Invariant($"v {v.Position.X} {v.Position.Y} {v.Position.Z}"));
+                }
                 foreach (var v in obj.Vertices) sw.WriteLine(FormattableString.Invariant($"vt {v.UV.X} {1f - v.UV.Y}"));
-                foreach (var v in obj.Vertices) sw.WriteLine(FormattableString.Invariant($"vn {v.Normal.X} {v.Normal.Y} {v.Normal.Z}"));
+                foreach (var raw in obj.Vertices)
+                {
+                    var v = applyTransforms ? obj.TransformVertex(raw) : raw;
+                    sw.WriteLine(FormattableString.Invariant($"vn {v.Normal.X} {v.Normal.Y} {v.Normal.Z}"));
+                }
                 for (int i = 0; i + 2 < obj.Indices.Length; i += 3)
                 {
                     int a = vertexOffset + obj.Indices[i], b = vertexOffset + obj.Indices[i + 1], c = vertexOffset + obj.Indices[i + 2];
@@ -67,17 +75,18 @@ public static class SceneExporter
         try
         {
             string obj = Path.Combine(temp, "scene.obj");
-            ExportObj(scene, obj, includeHidden: true);
+            ExportObj(scene, obj, includeHidden: true, applyTransforms: false);
             var metadata = new
             {
-                app = "Berries Studio",
-                version = "0.1.1",
+                app = "X Anima",
+                version = "0.2.0",
                 displayName = scene.DisplayName,
                 savedAt = DateTimeOffset.Now,
                 sourcePath = scene.SourcePath,
-                objects = scene.Objects.Select(o => new { o.Name, o.Visible }).ToArray()
+                objects = scene.Objects.Select(o => new { o.Name, o.Visible, o.Position, o.RotationDegrees, o.Scale }).ToArray(),
+                animations = scene.Animations
             };
-            File.WriteAllText(Path.Combine(temp, "project.json"), JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(Path.Combine(temp, "project.json"), JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
             string full = Path.GetFullPath(projectPath);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             string staging = full + ".tmp-" + Guid.NewGuid().ToString("N");
@@ -114,7 +123,18 @@ public static class SceneExporter
                     for (int i = 0; i < count; i++)
                         if (objects[i].TryGetProperty("Visible", out var visible)) scene.Objects[i].Visible = visible.GetBoolean();
                         else if (objects[i].TryGetProperty("visible", out visible)) scene.Objects[i].Visible = visible.GetBoolean();
+                        if (objects[i].TryGetProperty("Position", out var pos))
+                            scene.Objects[i].Position = JsonSerializer.Deserialize<System.Numerics.Vector3>(pos.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
+                        if (objects[i].TryGetProperty("RotationDegrees", out var rot))
+                            scene.Objects[i].RotationDegrees = JsonSerializer.Deserialize<System.Numerics.Vector3>(rot.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
+                        if (objects[i].TryGetProperty("Scale", out var scale))
+                            scene.Objects[i].Scale = JsonSerializer.Deserialize<System.Numerics.Vector3>(scale.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
                 }
+            }
+            if (doc.RootElement.TryGetProperty("animations", out var animations))
+            {
+                var restored = JsonSerializer.Deserialize<List<AnimationClip>>(animations.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
+                if (restored != null) scene.Animations.AddRange(restored);
             }
             // MTL textures are copied into in-memory bitmaps by the importer,
             // so the extracted package can be removed immediately.

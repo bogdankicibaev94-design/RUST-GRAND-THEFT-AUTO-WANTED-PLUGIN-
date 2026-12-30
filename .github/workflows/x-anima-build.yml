@@ -1,0 +1,38 @@
+name: X Anima Windows build
+
+on:
+  push:
+    branches:
+      - studio/x-anima
+    paths:
+      - "XAnima/**"
+      - ".github/workflows/x-anima-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Publish X Anima
+        shell: pwsh
+        run: |
+          dotnet publish "XAnima/src/BerriesStudio/BerriesStudio.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:EnableWindowsTargeting=true -o "artifacts/XAnima"
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed: $LASTEXITCODE" }
+          if (-not (Test-Path "artifacts/XAnima/XAnima.exe")) { throw "XAnima.exe was not produced" }
+          Get-FileHash "artifacts/XAnima/XAnima.exe" -Algorithm SHA256 | Format-List
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: XAnima-Windows-x64
+          path: artifacts/XAnima/
+          if-no-files-found: error
+          retention-days: 30
