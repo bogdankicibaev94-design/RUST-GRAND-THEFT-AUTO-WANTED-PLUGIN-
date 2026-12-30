@@ -1,0 +1,72 @@
+name: X Anima Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - studio/x-anima
+    tags:
+      - "xanima-v*"
+    paths:
+      - "XAnima/**"
+      - ".github/workflows/xanima-installer.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish self-contained Windows x64 app
+        shell: pwsh
+        run: |
+          dotnet publish XAnima/src/BerriesStudio/BerriesStudio.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:EnableWindowsTargeting=true --output XAnima/publish
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed: $LASTEXITCODE" }
+          if (-not (Test-Path "XAnima/publish/XAnima.exe")) { throw "XAnima.exe was not produced." }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed: $LASTEXITCODE" }
+
+      - name: Build native Windows installer
+        shell: pwsh
+        run: |
+          $iscc = "\${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found." }
+          & $iscc "XAnima/installer/XAnima.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
+          $setup = Get-ChildItem "XAnima/artifacts/XAnima-Setup-*-x64.exe" | Select-Object -First 1
+          if (-not $setup) { throw "Installer EXE was not created." }
+          Get-FileHash $setup.FullName -Algorithm SHA256 | Format-List | Out-String | Tee-Object -FilePath "XAnima/artifacts/SHA256.txt"
+
+      - name: Upload installer for workflow runs
+        uses: actions/upload-artifact@v4
+        with:
+          name: XAnima-Windows-Installer
+          path: |
+            XAnima/artifacts/XAnima-Setup-*-x64.exe
+            XAnima/artifacts/SHA256.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish installer to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/xanima-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: X Anima \${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            XAnima/artifacts/XAnima-Setup-*-x64.exe
+            XAnima/artifacts/SHA256.txt
