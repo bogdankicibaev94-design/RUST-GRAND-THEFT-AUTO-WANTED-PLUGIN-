@@ -1118,7 +1118,11 @@ namespace Oxide.Plugins
             string prefab = (bot.ShortPrefabName ?? string.Empty).ToLowerInvariant();
             if (prefab.Contains("arctic")) return 4;
             if (prefab.Contains("heavy")) return 5;
-            if (prefab.Contains("oilrig")) return 2;
+
+            // The first published custom model is the Special Forces scientist.
+            // Four-star OilRig responders must use profile 1 until the Police
+            // profile is actually built and shipped in the AssetBundle.
+            if (prefab.Contains("oilrig")) return 1;
             return 1;
         }
 
