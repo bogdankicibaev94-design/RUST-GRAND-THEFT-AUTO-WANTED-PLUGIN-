@@ -20,11 +20,21 @@ public static class BerriesWantedBundleBuilder
         "BW_Heavy"
     };
 
+    private static string ProjectRoot
+    {
+        get { return Directory.GetParent(Application.dataPath).FullName; }
+    }
+
+    private static string FullProjectPath(string relativePath)
+    {
+        return Path.Combine(ProjectRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
+    }
+
     [MenuItem("Berries Wanted/Build Windows AssetBundle")]
     public static void BuildWindows()
     {
-        Directory.CreateDirectory(PrefabFolder);
-        Directory.CreateDirectory(OutputFolder);
+        Directory.CreateDirectory(FullProjectPath(PrefabFolder));
+        Directory.CreateDirectory(FullProjectPath(OutputFolder));
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
         List<string> assetPaths = new List<string>();
@@ -36,7 +46,7 @@ public static class BerriesWantedBundleBuilder
             string sourcePath = SourceFolder + "/" + profile + ".fbx";
 
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
-            if (prefab == null && File.Exists(sourcePath))
+            if (prefab == null && File.Exists(FullProjectPath(sourcePath)))
             {
                 prefab = CreatePrefabFromFbx(profile, sourcePath, prefabPath);
             }
@@ -69,7 +79,7 @@ public static class BerriesWantedBundleBuilder
         };
 
         AssetBundleManifest manifest = BuildPipeline.BuildAssetBundles(
-            OutputFolder,
+            FullProjectPath(OutputFolder),
             new[] { build },
             BuildAssetBundleOptions.ChunkBasedCompression,
             BuildTarget.StandaloneWindows64);
@@ -77,7 +87,7 @@ public static class BerriesWantedBundleBuilder
         if (manifest == null)
             throw new InvalidOperationException("Unity BuildPipeline returned no AssetBundleManifest.");
 
-        string outputPath = Path.Combine(OutputFolder, BundleName);
+        string outputPath = FullProjectPath(Path.Combine(OutputFolder, BundleName));
         if (!File.Exists(outputPath))
             throw new FileNotFoundException("AssetBundle output was not created.", outputPath);
 
