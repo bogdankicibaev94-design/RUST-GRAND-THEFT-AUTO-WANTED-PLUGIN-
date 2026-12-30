@@ -55,7 +55,7 @@ The hook manifest addition in `carbonc.json` is supplied in this folder. It must
 5. In Unity, choose `Berries Wanted → Build Windows AssetBundle`.
 6. The output will be `Build/AssetBundles/BerriesWantedModels.bundle`. Copy it to the client path shown above.
 
-The editor script checks that all five prefabs exist and each has a SkinnedMeshRenderer before building a Windows bundle. It does not create the models or rig them automatically.
+The editor script requires BW_SpecialForces and checks every included prefab for a SkinnedMeshRenderer. The other four profile prefabs are optional while those looks are still being developed; missing bundle assets fall back to the native Rust model. It does not create the models or rig them automatically.
 
 ## Important limits
 
