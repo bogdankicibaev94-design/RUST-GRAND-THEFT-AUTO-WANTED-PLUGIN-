@@ -1,43 +1,19 @@
-# Berries — Rust server plugins
+# Berries Studio
 
-Private source repository for the custom **Berries / Red Berries** Rust server plugin collection.
+Berries Studio is a Windows 11 x64 desktop 3D editor prototype built with C# and .NET 8 Windows Forms.
 
-- **Author metadata in plugin files:** HyperX
-- **Primary language:** C#
-- **Runtime:** Rust Dedicated Server + uMod/Oxide (the exact server/API build must be checked before release)
-- **Default branch:** `main`
+## Current development branch
 
-## Repository contents
+The project is isolated on the `berries-studio` branch. The repository's `main` branch is not changed.
 
-The plugin source files currently live in the repository root. This is intentional for the initial baseline; paths will only be reorganized in a separate, reviewed change.
+## Version 0.1.1
 
-See [the plugin catalog and static audit](docs/PLUGIN_CATALOG.md) for versions, commands, persistence, cross-plugin calls, and review notes.
+- Fixes the startup crash caused by assigning `Keys.F` directly to `ToolStripMenuItem.ShortcutKeys`; the command now uses `Ctrl+F`.
+- Adds crash logging to `%LOCALAPPDATA%\BerriesStudio\Logs\crash.log` and a visible startup error dialog.
+- Keeps the original version 0.1.0 project features and formats.
 
-## Working rules
+## Source of truth and install
 
-1. Treat the files in this repository as the canonical source snapshot for this project.
-2. Before changing a plugin, fetch its current version from GitHub; do not rely on an old chat excerpt or an outdated local copy.
-3. Check related plugins for command/API/data-format dependencies before editing.
-4. Commit every accepted source change to GitHub. If a change affects multiple plugins, update all affected files in the same change set.
-5. Prefer a separate branch for substantial changes; keep `main` as the stable baseline until the change is reviewed.
-6. Never claim a plugin is compiled or runtime-tested unless it was actually compiled against the target Rust/uMod assemblies and tested on a server.
-7. Back up live server files and data before deploying changes. GitHub source files do not replace runtime data files.
+The versioned source package is stored as Base64 fragments under `source_archive/`. `InstallManifest.json` contains the SHA256 of the reconstructed ZIP. The PowerShell installer resolves the branch head, pins all downloads to that commit, verifies the source archive, builds a self-contained EXE with .NET 8, backs up an existing installation, and runs a startup smoke test.
 
-## Suggested repository layout
-
-The current root-level source layout is preserved. New supporting material belongs in:
-
-- `docs/` — architecture notes, dependency maps, test plans, change notes.
-- `examples/` — sanitized example configuration only, if needed later.
-
-## Do not commit
-
-- Passwords, API keys, tokens, private webhook URLs, or server credentials.
-- Live player databases, personal data, server logs, or generated runtime data.
-- Compiled server binaries or unrelated Rust installation files.
-
-Review configuration files manually before uploading them. A private repository is still an external storage location.
-
-## License
-
-See [LICENSE](LICENSE). All rights are reserved by the repository owner unless separate written permission is granted.
+GitHub Actions also builds the Windows x64 EXE and publishes it as a workflow artifact.

@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "product": "Berries Studio",
+  "version": "0.1.1",
+  "archive": "BerriesStudio_0.1.1_Source.zip",
+  "sha256": "264325FC86A863BF0A872143E26BABD2094091BDEA303A08A93B3208F5D36A9F",
+  "parts": [
+    "source_archive/part-01.b64",
+    "source_archive/part-02.b64",
+    "source_archive/part-03.b64",
+    "source_archive/part-04.b64",
+    "source_archive/part-05.b64",
+    "source_archive/part-06.b64",
+    "source_archive/part-07.b64",
+    "source_archive/part-08.b64",
+    "source_archive/part-09.b64",
+    "source_archive/part-10.b64",
+    "source_archive/part-11.b64",
+    "source_archive/part-12.b64",
+    "source_archive/part-13.b64"
+  ]
+}
