@@ -1,0 +1,82 @@
+name: Extract Berries Studio source for X Anima
+
+on:
+  push:
+    branches:
+      - studio/x-anima
+    paths:
+      - "source_archive/unpack-trigger.txt"
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: studio/x-anima
+          fetch-depth: 0
+
+      - name: Verify and extract source archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content -Raw -Encoding UTF8 'InstallManifest.json' | ConvertFrom-Json
+          if ($manifest.product -ne 'Berries Studio' -or $manifest.version -ne '0.1.1') {
+            throw 'Unexpected source manifest.'
+          }
+
+          $parts = [System.Collections.Generic.List[string]]::new()
+          foreach ($relative in $manifest.parts) {
+            if ($relative -notmatch '^source_archive/part-[0-9]{2}\.b64$') {
+              throw "Unexpected source part path: $relative"
+            }
+            $partFile = Join-Path (Get-Location) $relative
+            if (-not (Test-Path -LiteralPath $partFile)) {
+              throw "Missing source fragment: $relative"
+            }
+            $parts.Add((Get-Content -Raw -Encoding ASCII $partFile).Trim())
+          }
+
+          $bytes = [Convert]::FromBase64String(($parts -join ''))
+          $tempZip = Join-Path $env:RUNNER_TEMP $manifest.archive
+          [IO.File]::WriteAllBytes($tempZip, $bytes)
+          $actual = (Get-FileHash -LiteralPath $tempZip -Algorithm SHA256).Hash
+          if ($actual -ne $manifest.sha256) {
+            throw "Source archive SHA256 mismatch. Expected $($manifest.sha256); received $actual"
+          }
+
+          $extract = Join-Path $env:RUNNER_TEMP 'BerriesStudioSource'
+          Expand-Archive -LiteralPath $tempZip -DestinationPath $extract -Force
+          $source = Join-Path $extract 'BerriesStudio'
+          if (-not (Test-Path -LiteralPath (Join-Path $source 'src/BerriesStudio/BerriesStudio.csproj'))) {
+            throw 'Verified source archive does not contain the expected .NET project.'
+          }
+
+          if (Test-Path -LiteralPath 'XAnima') {
+            Remove-Item -LiteralPath 'XAnima' -Recurse -Force
+          }
+          Copy-Item -LiteralPath $source -Destination 'XAnima' -Recurse
+
+          $fileCount = @(Get-ChildItem -LiteralPath 'XAnima' -File -Recurse).Count
+          if ($fileCount -lt 10) { throw "Extracted source tree is unexpectedly small: $fileCount files." }
+
+          @"
+          Source product: $($manifest.product)
+          Source version: $($manifest.version)
+          Source SHA256: $actual
+          Extracted files: $fileCount
+          Project: XAnima/src/BerriesStudio/BerriesStudio.csproj
+          "@ | Set-Content -LiteralPath 'XANIMA_SOURCE_EXTRACTION.txt' -Encoding UTF8
+
+      - name: Commit unpacked source
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add XAnima XANIMA_SOURCE_EXTRACTION.txt
+          git commit -m "build: unpack verified Berries Studio source for X Anima" || exit 0
+          git push origin HEAD:studio/x-anima
