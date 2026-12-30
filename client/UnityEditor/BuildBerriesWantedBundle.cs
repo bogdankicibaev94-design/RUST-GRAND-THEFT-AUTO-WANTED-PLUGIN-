@@ -93,7 +93,6 @@ public static class BerriesWantedBundleBuilder
 
         Debug.Log("[BerriesWanted] Profiles included: " + string.Join(", ", assetPaths.ToArray()));
         Debug.Log("[BerriesWanted] AssetBundle built: " + Path.GetFullPath(outputPath));
-        EditorUtility.RevealInFinder(Path.GetFullPath(outputPath));
     }
 
     private static GameObject CreatePrefabFromFbx(

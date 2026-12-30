@@ -12,7 +12,8 @@ Replace only the **client-side rendering** of BerriesWanted NPCs with a locally 
 2. Profile ID is encoded into BaseEntity flags Reserved14-16; Reserved13 is the presence marker.
 3. A Carbon.Client runtime script listens to BaseNetworkable.ClientSpawn, checks the marker, loads the named GameObject from a local AssetBundle, and attempts to rebind its SkinnedMeshRenderer bones to the live Rust NPC rig.
 4. If any prerequisite fails, it leaves the original Rust model visible.
-5. A Unity Editor build script validates the five required prefabs and builds a Windows AssetBundle named BerriesWantedModels.bundle.
+5. A Unity Editor build script imports the prepared FBX, creates a prefab, validates its skinned renderers and builds a Windows AssetBundle.
+6. A PowerShell preparation script finds Rust/Blender, extracts a Rust scientist FBX reference with Rust Asset Studio, exports the user's .blend without overwriting it, attempts automatic weighting if needed, and builds the bundle only when the exact Rust Unity Editor is installed.
 
 ## Why this is not yet a release
 
@@ -22,24 +23,37 @@ Facepunch announced a separate in-house engine branch in December 2026. This bri
 
 This code has **not** been compiled against the user's live Rust client/server assemblies and has **not** been tested in-game. It must be treated as an experimental branch only.
 
-## Model preparation and bundle build
+## Model preparation
 
-The user's Blender project is local and is not included in this repository. Export the model and armature from Blender as FBX, import it into a Unity project using the exact Unity editor version reported by the normal Rust client log, and prepare five prefabs with SkinnedMeshRenderer components under Assets/BerriesWanted/Prefabs:
+The PowerShell script is `client/tools/Prepare-BerriesWantedModel.ps1`. Its working files and reports are written under `%LOCALAPPDATA%\BerriesWanted\ModelPrep\`.
 
-- BW_SpecialForces
+It uses Rust Asset Studio v1.0.0 (SHA256 verified) to scan the local Rust bundle folder, export scientist GameObject/Animator FBX assets, and choose a reference candidate. Blender runs headlessly to export the user model into a separate FBX. If the user mesh has no armature binding or has bone names that do not match the Rust scientist skeleton, the Blender helper attempts automatic vertex weighting against the extracted Rust armature. This is best-effort and must be inspected; it cannot guarantee clean deformation for every topology.
+
+The helper never saves over the source .blend. The output is considered ready only when every custom mesh has a valid Armature modifier and the final bone names exist in the Rust scientist reference.
+
+## Bundle build
+
+The script reads the exact Unity Editor version from Rust's Player.log. It builds the bundle only if that exact editor version is already installed. It does not silently substitute another Unity version.
+
+The first profile `BW_SpecialForces` is mandatory. The other profile assets may be added later:
+
 - BW_EnhancedPolice
 - BW_Sniper
 - BW_Arctic
 - BW_Heavy
 
-Copy client/UnityEditor/BuildBerriesWantedBundle.cs to the Unity project's Assets/Editor folder and use the Berries Wanted → Build Windows AssetBundle menu. The output is Build/AssetBundles/BerriesWantedModels.bundle. The script checks required files and skinned renderers but does not rig the model. The custom model must be compatible with the native Rust scientist skeleton, including bone names, bind poses, scale, and orientation.
+The resulting AssetBundle is named `BerriesWantedModels.bundle`.
+
+## Deployment safety
+
+The script only attempts client/server deployment if a Carbon.Client loader is already detected and the model bundle build succeeded. It backs up existing target files and rolls back a partially completed deployment. It does not install Carbon.Client, change EAC, or disable anti-cheat. Server plugin deployment is not runtime-tested; after a successful copy it still requires a manual `oxide.reload BerriesWanted` and review of the compilation log.
 
 ## Required next validation
 
 - Confirm the current Rust Unity/client API exposes BaseNetworkable.ClientSpawn and the reserved flags used by this branch.
 - Build or obtain a working Carbon.Client loader for the exact current Rust client version.
-- Build a matching AssetBundle with the exact Rust Unity editor version.
-- Verify that the Blender export preserves the scientist rig's bone names and orientation.
+- Build a matching AssetBundle with the exact Unity editor version used by Rust.
+- Verify that Blender's automatic weights produce good deformation and that all custom mesh materials/textures are present.
 - Test on a disposable private server/client setup; do not modify the live server until all checks pass.
 - Test spawn, movement, weapon pose, reload, death/ragdoll, despawn, plugin unload, disconnect/reconnect, and multiple clients.
 
