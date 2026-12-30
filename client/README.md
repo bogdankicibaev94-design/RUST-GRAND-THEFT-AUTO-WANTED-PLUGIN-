@@ -8,6 +8,7 @@ This folder contains a proof-of-concept client visual replacement layer for Berr
 - The client script loads a local Unity AssetBundle and tries to remap the custom model's skinned-mesh bones onto the native scientist rig.
 - The bridge is **not compiled or runtime-tested**. It requires a working Carbon.Client loader and a valid AssetBundle made with the Rust-compatible Unity editor.
 - The public Carbon.Client repository has no published releases. Its latest commit is dated 2023-08-11, and its README lists AssetBundle loading as planned rather than implemented. The client loader also states that EAC will not allow Rust to run with it loaded. Do not install it on the main server/client before a separate test.
+- Facepunch announced a separate in-house Rust engine branch in December 2026. This prototype targets the existing Unity-based Rust client only; it is not compatible with the new-engine branch. Verify the selected Rust client branch before testing.
 
 ## Server/client protocol
 
@@ -40,13 +41,21 @@ and the AssetBundle at:
 
 The hook manifest addition in `carbonc.json` is supplied in this folder. It must be merged into the installed Carbon.Client hook manifest rather than replacing unrelated hooks.
 
-## AssetBundle requirements
+## AssetBundle build
 
-Create a Unity prefab for each listed asset name and build them into `BerriesWantedModels.bundle`.
+1. Create a Unity project using the exact Unity editor version reported by the normal Rust client's log. Do not guess the editor version.
+2. Export the Blender model with its armature to FBX. The mesh must be skinned to the Rust scientist skeleton; matching bone names alone may not be sufficient if bind poses or bone orientation differ.
+3. Import the FBX and textures into the Unity project. Create five prefabs with `SkinnedMeshRenderer` components at:
+   - `Assets/BerriesWanted/Prefabs/BW_SpecialForces.prefab`
+   - `Assets/BerriesWanted/Prefabs/BW_EnhancedPolice.prefab`
+   - `Assets/BerriesWanted/Prefabs/BW_Sniper.prefab`
+   - `Assets/BerriesWanted/Prefabs/BW_Arctic.prefab`
+   - `Assets/BerriesWanted/Prefabs/BW_Heavy.prefab`
+4. Copy `UnityEditor/BuildBerriesWantedBundle.cs` into the Unity project's `Assets/Editor/` folder.
+5. In Unity, choose `Berries Wanted → Build Windows AssetBundle`.
+6. The output will be `Build/AssetBundles/BerriesWantedModels.bundle`. Copy it to the client path shown above.
 
-Each prefab must contain one or more `SkinnedMeshRenderer` components. Every referenced bone name must match a corresponding bone in the Rust scientist skeleton. The script rebinds the mesh bones to the live NPC skeleton; it intentionally refuses to hide the original model if it cannot complete the rebind.
-
-The source `.blend` file is not an AssetBundle. Export the model and its rig from Blender (FBX is a suitable interchange format), import it into a Unity project that matches the Unity version used by the installed Rust client, create prefabs with the exact asset names above, and build the bundle. This repository does not yet contain that bundle because the original model is on the user's PC and the target Unity editor version/rig have not been verified.
+The editor script checks that all five prefabs exist and each has a SkinnedMeshRenderer before building a Windows bundle. It does not create the models or rig them automatically.
 
 ## Important limits
 
