@@ -99,14 +99,15 @@ public static class UpdateManager
                 + " -ParentPid " + Environment.ProcessId
                 + " -ExpectedSha256 " + Quote(expectedHash.ToUpperInvariant());
 
-            Process.Start(new ProcessStartInfo
+            var updateProcess = Process.Start(new ProcessStartInfo
             {
                 FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell\\v1.0\\powershell.exe"),
                 Arguments = arguments,
                 UseShellExecute = true,
                 WindowStyle = ProcessWindowStyle.Normal,
                 WorkingDirectory = updateRoot
-            }) ?? throw new InvalidOperationException("Could not start the update helper.");
+            });
+            if (updateProcess == null) throw new InvalidOperationException("Could not start the update helper.");
 
             MessageBox.Show(owner, "Пакет обновления скачан и проверен. X Anima закроется, обновится и запустится снова.",
                 "Обновление X Anima", MessageBoxButtons.OK, MessageBoxIcon.Information);
