@@ -11,9 +11,9 @@
     <AssemblyName>XAnima</AssemblyName>
     <RootNamespace>XAnima</RootNamespace>
     
-    <Version>0.4.0</Version>
-    <FileVersion>0.4.0.0</FileVersion>
-    <InformationalVersion>0.4.0 - X Anima Scene Studio</InformationalVersion>
+    <Version>0.5.0</Version>
+    <FileVersion>0.5.0.0</FileVersion>
+    <InformationalVersion>0.5.0-alpha - Rigging & Skeletal Animation</InformationalVersion>
     <AssemblyCompany>Hyper X Tech</AssemblyCompany>
     <Product>X Anima</Product>
     <Copyright>Copyright © 2026 Hyper X Tech. All rights reserved.</Copyright>
