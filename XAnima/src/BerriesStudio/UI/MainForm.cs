@@ -33,6 +33,11 @@ public sealed class MainForm : Form
     private readonly NumericUpDown _scale = new();
     private readonly ToolStripStatusLabel _status = new("Готово");
     private readonly AnimationTimelineControl _timeline = new();
+    private readonly TreeView _boneTree = new();
+    private readonly NumericUpDown[] _rigValues = Enumerable.Range(0, 9).Select(_ => new NumericUpDown()).ToArray();
+    private readonly CheckBox _showSkeletonCheck = new();
+    private readonly Label _rigStatus = new();
+    private bool _updatingRigControls;
     private readonly System.Windows.Forms.Timer _autoSaveTimer = new();
     private AnimationClip? _activeClip;
     private readonly TabControl _rightTabs = new();
@@ -62,7 +67,7 @@ public sealed class MainForm : Form
         _createUnit01TestScene = createUnit01TestScene;
         ApplySavedTheme();
         _viewport.SetPreviewQuality(XAnimaSettings.Load().PreviewQuality);
-        Text = "X Anima 0.4.0 — 3D & Animation Studio";
+        Text = "X Anima 0.5.0 — 3D & Animation Studio";
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(1120, 720);
@@ -80,10 +85,18 @@ public sealed class MainForm : Form
             _activeClip.Apply(_scene, frame);
             _viewport.InvalidateFrame();
             UpdateObjectInfo();
+            UpdateRigBoneControls();
         };
         _timeline.AddKeyframeRequested += AddAnimationKeyframe;
         _timeline.DeleteKeyframeRequested += DeleteAnimationKeyframe;
         _timeline.AddClipRequested += AddAnimationClip;
+        _viewport.SelectedBoneChanged += (_, _) =>
+        {
+            _timeline.SelectedBoneIndex = _viewport.SelectedBoneIndex;
+            SelectBoneTreeNode(_viewport.SelectedBoneIndex);
+            UpdateRigBoneControls();
+            _timeline.RefreshTimeline();
+        };
         _autoSaveTimer.Tick += (_, _) => AutoSaveCurrentScene();
         ConfigureAutoSave();
         FormClosed += (_, _) => { _autoSaveTimer.Stop(); _autoSaveTimer.Dispose(); };
@@ -150,7 +163,7 @@ public sealed class MainForm : Form
         var status = new StatusStrip { Dock = DockStyle.Bottom, BackColor = PanelBg, ForeColor = Muted, SizingGrip = false };
         status.Items.Add(_status);
         status.Items.Add(new ToolStripStatusLabel { Spring = true });
-        status.Items.Add(new ToolStripStatusLabel("X ANIMA  •  v0.4.0") { ForeColor = Color.FromArgb(95, 165, 225) });
+        status.Items.Add(new ToolStripStatusLabel("X ANIMA  •  v0.5.0") { ForeColor = Color.FromArgb(95, 165, 225) });
         root.Controls.Add(status, 0, 2);
     }
 
@@ -187,7 +200,7 @@ public sealed class MainForm : Form
         var help = new ToolStripMenuItem("Справка");
         help.DropDownItems.Add("Проверить обновления…", null, async (_, _) => await UpdateManager.CheckAndOfferAsync(this));
         help.DropDownItems.Add(new ToolStripSeparator());
-        help.DropDownItems.Add("О X Anima", null, (_, _) => MessageBox.Show(this, "X Anima 0.4.0\n3D Scene & Animation Studio\nИздатель: Hyper X Tech", "О программе", MessageBoxButtons.OK, MessageBoxIcon.Information));
+        help.DropDownItems.Add("О X Anima", null, (_, _) => MessageBox.Show(this, "X Anima 0.5.0\n3D Scene & Animation Studio\nИздатель: Hyper X Tech", "О программе", MessageBoxButtons.OK, MessageBoxIcon.Information));
         menu.Items.AddRange(new ToolStripItem[] { file, edit, view, animation, help });
         return menu;
     }
@@ -206,6 +219,7 @@ public sealed class MainForm : Form
         AddNavigationButton(bar, "UV & Texture", () => _rightTabs.SelectedIndex = 2);
         AddNavigationButton(bar, "Animation", () => { _timeline.Focus(); SetStatus("Выбери объект и кадр. G/R/S — трансформация, I — ключевой кадр."); });
         AddNavigationButton(bar, "Rust Assets", OpenRustAssets);
+        AddNavigationButton(bar, "Rig", () => _rightTabs.SelectedIndex = 3);
         AddNavigationButton(bar, "Render", () => SetStatus("Качество предпросмотра меняется в Settings."));
         bar.Controls.Add(new Panel { Width = 1, Height = 28, BackColor = Color.FromArgb(70, 82, 98), Margin = new Padding(8, 4, 8, 0) });
         AddNavigationButton(bar, "Open", OpenScene);
@@ -290,9 +304,10 @@ public sealed class MainForm : Form
         _rightTabs.Controls.Add(BuildObjectTab());
         _rightTabs.Controls.Add(BuildMaterialTab());
         _rightTabs.Controls.Add(BuildTextureTab());
+        _rightTabs.Controls.Add(BuildRigTab());
         _rightTabs.SelectedIndexChanged += (_, _) =>
         {
-            string key = _rightTabs.SelectedIndex switch { 1 => "Materials", 2 => "UV & Texture", _ => "Home" };
+            string key = _rightTabs.SelectedIndex switch { 1 => "Materials", 2 => "UV & Texture", 3 => "Rig", _ => "Home" };
             SetActiveNavigation(key);
         };
         panel.Controls.Add(_rightTabs);
@@ -335,6 +350,82 @@ public sealed class MainForm : Form
         AddTransformRow(transformGrid, "Масштаб", _scale, 6);
         layout.Controls.Add(transformGrid);
         layout.Controls.Add(MakeButton("Применить к выбранному объекту", ApplyObjectTransform, Accent));
+        page.Controls.Add(layout);
+        return page;
+    }
+
+    private TabPage BuildRigTab()
+    {
+        var page = NewTab("Скелет");
+        var layout = VerticalLayout();
+        layout.Controls.Add(MakeLabel("РИГГИНГ ПЕРСОНАЖА"));
+        layout.Controls.Add(MakeLabel("Создай скелет, выровняй суставы по модели и привяжи вершины. Кости выбираются прямо в 3D-окне."));
+        layout.Controls.Add(MakeButton("Создать гуманоидный скелет", CreateHumanoidRig, Accent));
+        layout.Controls.Add(MakeButton("Автопривязать модель к костям", BindMeshToRig, Accent));
+
+        _showSkeletonCheck.Text = "Показывать кости поверх модели";
+        _showSkeletonCheck.AutoSize = true;
+        _showSkeletonCheck.ForeColor = UiText;
+        _showSkeletonCheck.CheckedChanged += (_, _) =>
+        {
+            if (_updatingRigControls) return;
+            _viewport.ShowSkeleton = _showSkeletonCheck.Checked;
+            _viewport.InvalidateOverlay();
+        };
+        layout.Controls.Add(_showSkeletonCheck);
+
+        layout.Controls.Add(MakeLabel("ИЕРАРХИЯ КОСТЕЙ"));
+        _boneTree.Dock = DockStyle.Top;
+        _boneTree.Height = 205;
+        _boneTree.BackColor = Panel2;
+        _boneTree.ForeColor = UiText;
+        _boneTree.BorderStyle = BorderStyle.FixedSingle;
+        _boneTree.HideSelection = false;
+        _boneTree.AfterSelect += (_, e) =>
+        {
+            if (_updatingRigControls || e.Node?.Tag is not int index) return;
+            _viewport.SelectedBoneIndex = index;
+            _timeline.SelectedBoneIndex = index;
+            UpdateRigBoneControls();
+            _viewport.InvalidateOverlay();
+            _timeline.RefreshTimeline();
+        };
+        layout.Controls.Add(_boneTree);
+
+        layout.Controls.Add(MakeLabel("СУСТАВЫ И ПОВОРОТ"));
+        var labels = new[]
+        {
+            "Голова X", "Голова Y", "Голова Z",
+            "Хвост X", "Хвост Y", "Хвост Z",
+            "Поворот X°", "Поворот Y°", "Поворот Z°"
+        };
+        var grid = new TableLayoutPanel
+        {
+            ColumnCount = 2,
+            RowCount = labels.Length,
+            Width = 270,
+            AutoSize = true,
+            BackColor = PanelBg
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+        for (int i = 0; i < _rigValues.Length; i++)
+        {
+            ConfigureTransformInput(_rigValues[i], -1000m, 1000m, 0m, 3);
+            _rigValues[i].Increment = 0.01m;
+            _rigValues[i].Width = 105;
+            AddTransformRow(grid, labels[i], _rigValues[i], i);
+        }
+        layout.Controls.Add(grid);
+        layout.Controls.Add(MakeButton("Применить положение и поворот кости", ApplyBoneEditorValues, Accent));
+        layout.Controls.Add(MakeButton("Создать клип «Поднять руку и помахать»", CreateArmWaveAnimation, Accent));
+        layout.Controls.Add(MakeButton("Записать ключ выбранной кости (I)", AddAnimationKeyframe));
+        _rigStatus.Text = "Скелет ещё не создан.";
+        _rigStatus.AutoSize = true;
+        _rigStatus.MaximumSize = new Size(270, 0);
+        _rigStatus.ForeColor = Muted;
+        layout.Controls.Add(_rigStatus);
+
         page.Controls.Add(layout);
         return page;
     }
@@ -711,9 +802,26 @@ public sealed class MainForm : Form
 
     private void AddAnimationKeyframe()
     {
+        if (_scene?.Skeleton != null && _viewport.SelectedBoneIndex >= 0 &&
+            _viewport.SelectedBoneIndex < _scene.Skeleton.Bones.Count)
+        {
+            _activeClip ??= _scene.Animations.FirstOrDefault();
+            if (_activeClip == null)
+            {
+                AddAnimationClip();
+                _activeClip = _scene.Animations.FirstOrDefault();
+            }
+            if (_activeClip == null) return;
+            var bone = _scene.Skeleton.Bones[_viewport.SelectedBoneIndex];
+            _activeClip.AddOrReplaceBoneKeyframe(_viewport.SelectedBoneIndex, bone, _timeline.CurrentFrame);
+            _timeline.RefreshTimeline();
+            SetStatus($"Ключ кости записан: {bone.Name}, кадр {_timeline.CurrentFrame}.");
+            return;
+        }
+
         if (_scene == null || _viewport.SelectedObjectIndex < 0 || _viewport.SelectedObjectIndex >= _scene.Objects.Count)
         {
-            SetStatus("Выбери объект сцены, чтобы записать ключевой кадр."); return;
+            SetStatus("Выбери объект или кость, чтобы записать ключевой кадр."); return;
         }
         _activeClip ??= _scene.Animations.FirstOrDefault();
         if (_activeClip == null)
@@ -730,7 +838,16 @@ public sealed class MainForm : Form
 
     private void DeleteAnimationKeyframe()
     {
-        if (_activeClip == null || _viewport.SelectedObjectIndex < 0) { SetStatus("Нет выбранного объекта или анимации."); return; }
+        if (_activeClip == null) { SetStatus("Сначала выбери анимационный клип."); return; }
+        if (_scene?.Skeleton != null && _viewport.SelectedBoneIndex >= 0 &&
+            _viewport.SelectedBoneIndex < _scene.Skeleton.Bones.Count)
+        {
+            bool boneRemoved = _activeClip.RemoveBoneKeyframe(_viewport.SelectedBoneIndex, _timeline.CurrentFrame);
+            _timeline.RefreshTimeline();
+            SetStatus(boneRemoved ? "Ключ кости удалён." : "На текущем кадре нет ключа выбранной кости.");
+            return;
+        }
+        if (_viewport.SelectedObjectIndex < 0) { SetStatus("Нет выбранного объекта или кости."); return; }
         bool removed = _activeClip.RemoveKeyframe(_viewport.SelectedObjectIndex, _timeline.CurrentFrame);
         _timeline.RefreshTimeline();
         SetStatus(removed ? "Ключевой кадр удалён." : "На текущем кадре нет ключевого кадра выбранного объекта.");
@@ -922,14 +1039,21 @@ public sealed class MainForm : Form
                     _objectTree.Nodes.Add(node);
                 }
                 if (_objectTree.Nodes.Count > 0) _objectTree.SelectedNode = _objectTree.Nodes[0];
-                Text = $"{_scene.DisplayName} — X Anima 0.4.0";
+                Text = $"{_scene.DisplayName} — X Anima 0.5.0";
             }
-            else Text = "X Anima 0.4.0 — 3D & Animation Studio";
+            else Text = "X Anima 0.5.0 — 3D & Animation Studio";
             _objectTree.EndUpdate();
             _viewport.SetScene(_scene);
+            _viewport.SelectedBoneIndex = -1;
+            _viewport.ShowSkeleton = _scene?.Skeleton != null;
             _timeline.SetScene(_scene);
             _activeClip = _scene?.Animations.FirstOrDefault();
             _timeline.SelectedObjectIndex = _viewport.SelectedObjectIndex;
+            _timeline.SelectedBoneIndex = -1;
+            _updatingRigControls = true;
+            try { _showSkeletonCheck.Checked = _viewport.ShowSkeleton; }
+            finally { _updatingRigControls = false; }
+            RefreshBoneTree();
             _selectedMaterial = 0;
             _materialCombo.Items.Clear();
             if (_scene != null)
@@ -938,6 +1062,155 @@ public sealed class MainForm : Form
             UpdateMaterialControls(); UpdateObjectInfo();
         }
         finally { _updatingControls = false; }
+    }
+
+    private void CreateHumanoidRig()
+    {
+        if (_scene == null) { SetStatus("Сначала открой модель персонажа."); return; }
+        try
+        {
+            _scene.Skeleton = SkeletonRig.CreateHumanoid(_scene);
+            foreach (var obj in _scene.Objects)
+            {
+                obj.BoneIndices = Array.Empty<int>();
+                obj.BoneWeights = Array.Empty<float>();
+            }
+            _viewport.ShowSkeleton = true;
+            _viewport.SelectedBoneIndex = -1;
+            _updatingRigControls = true;
+            try { _showSkeletonCheck.Checked = true; }
+            finally { _updatingRigControls = false; }
+            RefreshBoneTree();
+            _rigStatus.Text = $"Создано костей: {_scene.Skeleton.Bones.Count}. Проверь положение суставов, затем нажми «Автопривязать».";
+            SetStatus("Гуманоидный скелет создан. Кости можно выбирать кликом в окне 3D и редактировать справа.");
+            _viewport.InvalidateFrame();
+        }
+        catch (Exception ex) { ShowError("Не удалось создать скелет", ex); }
+    }
+
+    private void BindMeshToRig()
+    {
+        if (_scene?.Skeleton == null) { SetStatus("Сначала создай скелет."); return; }
+        try
+        {
+            int count = SkeletonRig.AutoBind(_scene);
+            _viewport.InvalidateFrame();
+            _rigStatus.Text = $"Привязано вершин: {count:N0}. После перемещения костей привязку можно пересчитать.";
+            SetStatus($"Автопривязка завершена: {count:N0} вершин. Проверь плечи, локти и бёдра.");
+        }
+        catch (Exception ex) { ShowError("Не удалось привязать модель", ex); }
+    }
+
+    private void CreateArmWaveAnimation()
+    {
+        if (_scene?.Skeleton == null) { SetStatus("Сначала создай скелет."); return; }
+        try
+        {
+            bool hasWeights = _scene.Objects.Any(o => o.BoneWeights.Length == o.Vertices.Length * 4);
+            if (!hasWeights) SkeletonRig.AutoBind(_scene);
+            var clip = SkeletonRig.CreateArmWaveClip(_scene);
+            _scene.Animations.Add(clip);
+            _activeClip = clip;
+            _timeline.SetActiveClip(clip);
+            _timeline.SelectedBoneIndex = _viewport.SelectedBoneIndex;
+            _viewport.InvalidateFrame();
+            SetStatus("Создан клип на 3 секунды: поднятие правой руки, взмахи кистью и опускание.");
+        }
+        catch (Exception ex) { ShowError("Не удалось создать анимацию руки", ex); }
+    }
+
+    private void ApplyBoneEditorValues()
+    {
+        if (_scene?.Skeleton == null || _viewport.SelectedBoneIndex < 0 ||
+            _viewport.SelectedBoneIndex >= _scene.Skeleton.Bones.Count)
+        {
+            SetStatus("Выбери кость в списке или щёлкни по ней в 3D-окне.");
+            return;
+        }
+        if (_updatingRigControls) return;
+        var bone = _scene.Skeleton.Bones[_viewport.SelectedBoneIndex];
+        bone.Head = new Vector3((float)_rigValues[0].Value, (float)_rigValues[1].Value, (float)_rigValues[2].Value);
+        bone.Tail = new Vector3((float)_rigValues[3].Value, (float)_rigValues[4].Value, (float)_rigValues[5].Value);
+        bone.RotationDegrees = new Vector3((float)_rigValues[6].Value, (float)_rigValues[7].Value, (float)_rigValues[8].Value);
+        _viewport.InvalidateFrame();
+        _timeline.RefreshTimeline();
+        SetStatus($"Кость обновлена: {bone.Name}. После изменения суставов пересчитай автопривязку.");
+    }
+
+    private void RefreshBoneTree()
+    {
+        _boneTree.BeginUpdate();
+        try
+        {
+            _boneTree.Nodes.Clear();
+            if (_scene?.Skeleton is not { Bones.Count: > 0 } rig)
+            {
+                _rigStatus.Text = "Скелет ещё не создан.";
+                UpdateRigBoneControls();
+                return;
+            }
+
+            var nodes = rig.Bones.Select((bone, index) => new TreeNode(bone.Name) { Tag = index }).ToArray();
+            var root = new TreeNode(rig.Name);
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                int parent = rig.Bones[i].ParentIndex;
+                if (parent >= 0 && parent < nodes.Length && parent != i) nodes[parent].Nodes.Add(nodes[i]);
+                else root.Nodes.Add(nodes[i]);
+            }
+            _boneTree.Nodes.Add(root);
+            root.ExpandAll();
+            if (rig.Bones.Count > 0)
+                SelectBoneTreeNode(_viewport.SelectedBoneIndex >= 0 ? _viewport.SelectedBoneIndex : 0);
+            _rigStatus.Text = $"Костей: {rig.Bones.Count}. Синий — кости, оранжевый — выбранная.";
+            UpdateRigBoneControls();
+        }
+        finally { _boneTree.EndUpdate(); }
+    }
+
+    private void SelectBoneTreeNode(int index)
+    {
+        if (index < 0) return;
+        TreeNode? Find(TreeNodeCollection collection)
+        {
+            foreach (TreeNode node in collection)
+            {
+                if (node.Tag is int value && value == index) return node;
+                TreeNode? child = Find(node.Nodes);
+                if (child != null) return child;
+            }
+            return null;
+        }
+        TreeNode? selected = Find(_boneTree.Nodes);
+        if (selected != null) _boneTree.SelectedNode = selected;
+    }
+
+    private void UpdateRigBoneControls()
+    {
+        _updatingRigControls = true;
+        try
+        {
+            bool valid = _scene?.Skeleton != null &&
+                _viewport.SelectedBoneIndex >= 0 &&
+                _viewport.SelectedBoneIndex < _scene.Skeleton.Bones.Count;
+            for (int i = 0; i < _rigValues.Length; i++) _rigValues[i].Enabled = valid;
+            if (!valid)
+            {
+                if (_scene?.Skeleton == null) _rigStatus.Text = "Скелет ещё не создан.";
+                return;
+            }
+
+            var bone = _scene!.Skeleton!.Bones[_viewport.SelectedBoneIndex];
+            decimal[] values =
+            {
+                (decimal)bone.Head.X, (decimal)bone.Head.Y, (decimal)bone.Head.Z,
+                (decimal)bone.Tail.X, (decimal)bone.Tail.Y, (decimal)bone.Tail.Z,
+                (decimal)bone.RotationDegrees.X, (decimal)bone.RotationDegrees.Y, (decimal)bone.RotationDegrees.Z
+            };
+            for (int i = 0; i < values.Length; i++)
+                _rigValues[i].Value = ClampDecimal(values[i], _rigValues[i].Minimum, _rigValues[i].Maximum);
+        }
+        finally { _updatingRigControls = false; }
     }
 
     private void UpdateMaterialControls()
