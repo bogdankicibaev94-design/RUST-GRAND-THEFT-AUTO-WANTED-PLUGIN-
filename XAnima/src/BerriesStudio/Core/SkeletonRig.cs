@@ -39,9 +39,10 @@ public sealed class SkeletonRig
 
     public static SkeletonRig CreateHumanoid(SceneData scene)
     {
+        SceneObject[] characterObjects = GetCharacterObjects(scene);
         Vector3 min = new(float.MaxValue), max = new(float.MinValue);
         bool hasVertices = false;
-        foreach (SceneObject obj in scene.Objects.Where(o => o.Visible))
+        foreach (SceneObject obj in characterObjects)
         foreach (VertexData vertex in obj.Vertices)
         {
             Vector3 point = obj.TransformPoint(vertex.Position);
@@ -147,12 +148,17 @@ public sealed class SkeletonRig
             throw new InvalidOperationException("В скелете нет деформирующих костей.");
 
         int boundVertices = 0;
+        SceneObject[] characterObjects = GetCharacterObjects(scene);
+        var characterSet = new HashSet<SceneObject>(characterObjects);
+        float radius = Math.Max(EstimateCharacterHeight(characterObjects) * 0.10f, 0.04f);
         foreach (SceneObject obj in scene.Objects)
         {
             int count = obj.Vertices.Length;
             obj.BoneIndices = new int[count * 4];
             obj.BoneWeights = new float[count * 4];
+            if (!characterSet.Contains(obj)) continue;
 
+            var weights = new float[4];
             for (int vertexIndex = 0; vertexIndex < count; vertexIndex++)
             {
                 Vector3 point = obj.TransformPoint(obj.Vertices[vertexIndex].Position);
@@ -163,8 +169,7 @@ public sealed class SkeletonRig
                     .ToArray();
 
                 float total = 0f;
-                Span<float> weights = stackalloc float[4];
-                float radius = Math.Max(scene.GetBounds().Radius * 0.10f, 0.04f);
+                Array.Clear(weights);
                 for (int slot = 0; slot < nearest.Length; slot++)
                 {
                     float d = nearest[slot].distance;
@@ -234,6 +239,51 @@ public sealed class SkeletonRig
         if (total <= 1e-6f) return worldNormal;
         result /= total;
         return result.LengthSquared() > 1e-10f ? Vector3.Normalize(result) : worldNormal;
+    }
+
+    private static SceneObject[] GetCharacterObjects(SceneData scene)
+    {
+        var candidates = scene.Objects.Where(o => o.Visible && o.Vertices.Length > 0).ToArray();
+        if (candidates.Length <= 1) return candidates;
+
+        var bounds = candidates.Select(obj =>
+        {
+            Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+            foreach (VertexData vertex in obj.Vertices)
+            {
+                Vector3 point = obj.TransformPoint(vertex.Position);
+                min = Vector3.Min(min, point);
+                max = Vector3.Max(max, point);
+            }
+            Vector3 size = max - min;
+            return (obj, size);
+        }).ToArray();
+
+        // Rust/Blender imports sometimes contain a large zero-thickness ground plane.
+        // Do not let it define the character height or receive skin weights.
+        return bounds
+            .Where(x =>
+            {
+                float planar = Math.Max(x.size.X, x.size.Y);
+                bool flatLargeSurface = x.size.Z <= Math.Max(0.004f, planar * 0.002f)
+                    && planar > 0.75f * bounds.Where(b => b.size.Z > 0.02f).Select(b => b.size.Z).DefaultIfEmpty(1f).Max();
+                return !flatLargeSurface;
+            })
+            .Select(x => x.obj)
+            .ToArray();
+    }
+
+    private static float EstimateCharacterHeight(IEnumerable<SceneObject> objects)
+    {
+        float minZ = float.MaxValue, maxZ = float.MinValue;
+        foreach (SceneObject obj in objects)
+        foreach (VertexData vertex in obj.Vertices)
+        {
+            float z = obj.TransformPoint(vertex.Position).Z;
+            minZ = Math.Min(minZ, z);
+            maxZ = Math.Max(maxZ, z);
+        }
+        return maxZ > minZ ? maxZ - minZ : 1f;
     }
 
     public static float DistanceToSegment(Vector3 point, Vector3 a, Vector3 b)
