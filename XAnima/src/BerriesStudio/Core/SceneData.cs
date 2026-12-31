@@ -8,6 +8,7 @@ public sealed class SceneData
     public List<SceneObject> Objects { get; } = new();
     public List<MaterialData> Materials { get; } = new();
     public List<AnimationClip> Animations { get; } = new();
+    public SkeletonRig? Skeleton { get; set; }
     public string SourcePath { get; set; } = "";
     public string DisplayName { get; set; } = "Новая сцена";
 
@@ -73,6 +74,9 @@ public sealed class SceneObject
     public Vector3 Position { get; set; } = Vector3.Zero;
     public Vector3 RotationDegrees { get; set; } = Vector3.Zero;
     public Vector3 Scale { get; set; } = Vector3.One;
+    // Four skinning influences per vertex; empty arrays mean the object is not rigged.
+    public int[] BoneIndices { get; set; } = Array.Empty<int>();
+    public float[] BoneWeights { get; set; } = Array.Empty<float>();
 
     public Matrix4x4 GetTransformMatrix()
     {
