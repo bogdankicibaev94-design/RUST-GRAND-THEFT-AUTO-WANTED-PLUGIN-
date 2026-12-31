@@ -1075,14 +1075,33 @@ public sealed class MainForm : Form
                 obj.BoneIndices = Array.Empty<int>();
                 obj.BoneWeights = Array.Empty<float>();
             }
+
+            // Large, flat imported ground planes can make the character tiny in the viewport.
+            // Hide only those environment surfaces for rigging; they remain in the scene tree
+            // and can be re-enabled by checking their row on the left.
+            string[] hiddenSurfaces = SkeletonRig.HideGroundSurfaces(_scene);
+            _updatingControls = true;
+            try
+            {
+                for (int i = 0; i < _scene.Objects.Count && i < _objectTree.Nodes.Count; i++)
+                {
+                    _objectTree.Nodes[i].Checked = _scene.Objects[i].Visible;
+                    _objectTree.Nodes[i].ForeColor = _scene.Objects[i].Visible ? UiText : Muted;
+                }
+                _showSkeletonCheck.Checked = true;
+            }
+            finally { _updatingControls = false; }
+
             _viewport.ShowSkeleton = true;
             _viewport.SelectedBoneIndex = -1;
-            _updatingRigControls = true;
-            try { _showSkeletonCheck.Checked = true; }
-            finally { _updatingRigControls = false; }
+            _viewport.FitScene();
             RefreshBoneTree();
             _rigStatus.Text = $"Создано костей: {_scene.Skeleton.Bones.Count}. Проверь положение суставов, затем нажми «Автопривязать».";
-            SetStatus("Гуманоидный скелет создан. Кости можно выбирать кликом в окне 3D и редактировать справа.");
+            string hiddenNote = hiddenSurfaces.Length > 0
+                ? $" Скрыто плоских объектов окружения: {string.Join(", ", hiddenSurfaces)} (их можно включить слева)."
+                : "";
+            SetStatus("Гуманоидный скелет создан. Кости можно выбирать кликом в окне 3D и редактировать справа." + hiddenNote);
+            UpdateObjectInfo();
             _viewport.InvalidateFrame();
         }
         catch (Exception ex) { ShowError("Не удалось создать скелет", ex); }
