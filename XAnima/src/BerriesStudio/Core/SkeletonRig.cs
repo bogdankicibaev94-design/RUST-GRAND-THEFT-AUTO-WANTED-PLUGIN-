@@ -198,6 +198,55 @@ public sealed class SkeletonRig
         return boundVertices;
     }
 
+    public static AnimationClip CreateArmWaveClip(SceneData scene)
+    {
+        if (scene.Skeleton == null) throw new InvalidOperationException("Сначала создай скелет.");
+        var rig = scene.Skeleton;
+        int upper = rig.Bones.FindIndex(b => b.Name == "UpperArm.R");
+        int forearm = rig.Bones.FindIndex(b => b.Name == "Forearm.R");
+        int hand = rig.Bones.FindIndex(b => b.Name == "Hand.R");
+        if (upper < 0 || forearm < 0 || hand < 0)
+            throw new InvalidOperationException("В скелете не найдена правая рука.");
+
+        var clip = new AnimationClip
+        {
+            Name = "Wave — поднять руку",
+            FramesPerSecond = 24,
+            DurationFrames = 72
+        };
+
+        foreach (var boneIndex in new[] { upper, forearm, hand })
+        {
+            rig.Bones[boneIndex].RotationDegrees = Vector3.Zero;
+            clip.AddOrReplaceBoneKeyframe(boneIndex, rig.Bones[boneIndex], 0);
+        }
+
+        void Key(int frame, float upperY, float forearmY, float handZ)
+        {
+            rig.Bones[upper].RotationDegrees = new Vector3(0, upperY, 0);
+            rig.Bones[forearm].RotationDegrees = new Vector3(0, forearmY, 0);
+            rig.Bones[hand].RotationDegrees = new Vector3(0, 0, handZ);
+            clip.AddOrReplaceBoneKeyframe(upper, rig.Bones[upper], frame);
+            clip.AddOrReplaceBoneKeyframe(forearm, rig.Bones[forearm], frame);
+            clip.AddOrReplaceBoneKeyframe(hand, rig.Bones[hand], frame);
+        }
+
+        Key(12, -82, -18, 0);
+        Key(18, -82, -18, 0);
+        Key(24, -82, -18, 20);
+        Key(30, -82, -18, -20);
+        Key(36, -82, -18, 20);
+        Key(42, -82, -18, -20);
+        Key(48, -82, -18, 0);
+        Key(60, -48, -8, 0);
+        Key(72, 0, 0, 0);
+
+        rig.Bones[upper].RotationDegrees = Vector3.Zero;
+        rig.Bones[forearm].RotationDegrees = Vector3.Zero;
+        rig.Bones[hand].RotationDegrees = Vector3.Zero;
+        return clip;
+    }
+
     public static Vector3 DeformPosition(SceneObject obj, int vertexIndex, Vector3 worldPosition, Matrix4x4[] poseMatrices)
     {
         int start = vertexIndex * 4;
