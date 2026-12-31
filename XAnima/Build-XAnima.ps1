@@ -15,7 +15,7 @@ function Get-DotNetPath {
 
 Write-Host ''
 Write-Host '============================================' -ForegroundColor DarkCyan
-Write-Host '               X ANIMA 0.3.0' -ForegroundColor White
+Write-Host '               X ANIMA 0.5.0 ALPHA' -ForegroundColor White
 Write-Host '        Windows x64 self-contained build' -ForegroundColor Gray
 Write-Host '============================================' -ForegroundColor DarkCyan
 Write-Host ''
@@ -48,7 +48,7 @@ $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 $size = [math]::Round((Get-Item -LiteralPath $exe).Length / 1MB, 2)
 @"
 Product: X Anima
-Version: 0.3.0
+Version: 0.5.0-alpha
 Runtime: win-x64
 Framework: .NET 8
 Executable: $exe
