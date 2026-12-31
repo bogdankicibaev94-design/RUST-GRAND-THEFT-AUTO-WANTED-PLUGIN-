@@ -18,6 +18,7 @@ public sealed class AnimationTimelineControl : UserControl
     private bool _sync;
     private bool _playing;
     private int _selectedObjectIndex = -1;
+    private int _selectedBoneIndex = -1;
     private bool _darkTheme = true;
 
     public event Action<int>? FrameChanged;
@@ -26,6 +27,7 @@ public sealed class AnimationTimelineControl : UserControl
     public event Action? AddClipRequested;
     public int CurrentFrame => (int)_frame.Value;
     public int SelectedObjectIndex { get => _selectedObjectIndex; set { _selectedObjectIndex = value; _track.Invalidate(); } }
+    public int SelectedBoneIndex { get => _selectedBoneIndex; set { _selectedBoneIndex = value; _track.Invalidate(); } }
     public AnimationClip? ActiveClip => _activeClip;
 
     public AnimationTimelineControl()
@@ -180,6 +182,19 @@ public sealed class AnimationTimelineControl : UserControl
                 float x = startX + Math.Clamp(key.Frame, 0, duration) / (float)duration * usable;
                 PointF[] diamond = { new(x, baseY - 13), new(x + 5, baseY - 8), new(x, baseY - 3), new(x - 5, baseY - 8) };
                 g.FillPolygon(keyBrush, diamond);
+            }
+        }
+
+        // Bone keys are drawn separately so object-transform keys remain easy to distinguish.
+        var boneTrack = _activeClip?.BoneTracks.FirstOrDefault(t => t.BoneIndex == _selectedBoneIndex);
+        if (boneTrack != null)
+        {
+            using var boneKeyBrush = new SolidBrush(Color.FromArgb(245, 163, 63));
+            foreach (var key in boneTrack.Keyframes)
+            {
+                float x = startX + Math.Clamp(key.Frame, 0, duration) / (float)duration * usable;
+                PointF[] diamond = { new(x, baseY - 22), new(x + 5, baseY - 17), new(x, baseY - 12), new(x - 5, baseY - 17) };
+                g.FillPolygon(boneKeyBrush, diamond);
             }
         }
         float currentX = startX + Math.Clamp(CurrentFrame, 0, duration) / (float)duration * usable;
