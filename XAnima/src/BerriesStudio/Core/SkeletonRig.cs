@@ -54,12 +54,13 @@ public sealed class SkeletonRig
         if (!hasVertices)
             throw new InvalidOperationException("Сначала загрузи персонажа с геометрией.");
 
-        float height = Math.Max(max.Z - min.Z, 0.1f);
+        // X Anima is Y-up. X is left/right, Z is front/back.
+        float height = Math.Max(max.Y - min.Y, 0.1f);
         float width = Math.Max(max.X - min.X, height * 0.28f);
-        float depth = Math.Max(max.Y - min.Y, height * 0.12f);
+        float depth = Math.Max(max.Z - min.Z, height * 0.12f);
         float cx = (min.X + max.X) * 0.5f;
-        float cy = (min.Y + max.Y) * 0.5f;
-        float z(float ratio) => min.Z + height * ratio;
+        float cz = (min.Z + max.Z) * 0.5f;
+        float y(float ratio) => min.Y + height * ratio;
         float x(float ratio) => width * ratio;
 
         var rig = new SkeletonRig { Name = "Scientist Humanoid Rig" };
@@ -75,56 +76,56 @@ public sealed class SkeletonRig
             });
         }
 
-        Vector3 center(float zz) => new(cx, cy, zz);
-        Add("Root", -1, center(min.Z), center(z(0.12f)), false);
-        Add("Pelvis", 0, center(z(0.46f)), center(z(0.58f)));
-        Add("Spine_Low", 1, center(z(0.58f)), center(z(0.66f)));
-        Add("Spine", 2, center(z(0.66f)), center(z(0.73f)));
-        Add("Chest", 3, center(z(0.73f)), center(z(0.81f)));
-        Add("Neck", 4, center(z(0.81f)), center(z(0.88f)));
-        Add("Head", 5, center(z(0.88f)), center(z(0.99f)));
+        Vector3 center(float yy) => new(cx, yy, cz);
+        Add("Root", -1, center(min.Y), center(y(0.12f)), false);
+        Add("Pelvis", 0, center(y(0.44f)), center(y(0.56f)));
+        Add("Spine_Low", 1, center(y(0.56f)), center(y(0.64f)));
+        Add("Spine", 2, center(y(0.64f)), center(y(0.71f)));
+        Add("Chest", 3, center(y(0.71f)), center(y(0.80f)));
+        Add("Neck", 4, center(y(0.80f)), center(y(0.88f)));
+        Add("Head", 5, center(y(0.88f)), center(y(0.99f)));
 
         for (int sideIndex = 0; sideIndex < 2; sideIndex++)
         {
             string side = sideIndex == 0 ? "L" : "R";
             float sign = sideIndex == 0 ? -1f : 1f;
-            float shoulderX = cx + sign * x(0.22f);
-            float elbowX = cx + sign * x(0.36f);
-            float wristX = cx + sign * x(0.45f);
-            float palmX = cx + sign * x(0.49f);
-            float shoulderZ = z(0.79f);
-            float elbowZ = z(0.68f);
-            float wristZ = z(0.57f);
-            float palmZ = z(0.54f);
+            float shoulderX = cx + sign * x(0.20f);
+            float elbowX = cx + sign * x(0.31f);
+            float wristX = cx + sign * x(0.41f);
+            float palmX = cx + sign * x(0.45f);
+            float shoulderY = y(0.79f);
+            float elbowY = y(0.67f);
+            float wristY = y(0.56f);
+            float palmY = y(0.53f);
 
             int clavicle = rig.Bones.Count;
-            Add("Clavicle." + side, 4, center(shoulderZ), new Vector3(shoulderX, cy, shoulderZ), false);
+            Add("Clavicle." + side, 4, center(shoulderY), new Vector3(shoulderX, shoulderY, cz), false);
             int upperArm = rig.Bones.Count;
             Add("UpperArm." + side, clavicle,
-                new Vector3(shoulderX, cy, shoulderZ),
-                new Vector3(elbowX, cy, elbowZ));
+                new Vector3(shoulderX, shoulderY, cz),
+                new Vector3(elbowX, elbowY, cz));
             int forearm = rig.Bones.Count;
             Add("Forearm." + side, upperArm,
-                new Vector3(elbowX, cy, elbowZ),
-                new Vector3(wristX, cy, wristZ));
+                new Vector3(elbowX, elbowY, cz),
+                new Vector3(wristX, wristY, cz));
             Add("Hand." + side, forearm,
-                new Vector3(wristX, cy, wristZ),
-                new Vector3(palmX, cy + depth * 0.035f, palmZ));
+                new Vector3(wristX, wristY, cz),
+                new Vector3(palmX, palmY, cz + depth * 0.035f));
 
-            float hipX = cx + sign * x(0.13f);
-            float kneeX = cx + sign * x(0.145f);
-            float ankleX = cx + sign * x(0.15f);
+            float hipX = cx + sign * x(0.12f);
+            float kneeX = cx + sign * x(0.13f);
+            float ankleX = cx + sign * x(0.14f);
             int thigh = rig.Bones.Count;
             Add("Thigh." + side, 1,
-                new Vector3(hipX, cy, z(0.50f)),
-                new Vector3(kneeX, cy, z(0.29f)));
+                new Vector3(hipX, y(0.50f), cz),
+                new Vector3(kneeX, y(0.29f), cz));
             int shin = rig.Bones.Count;
             Add("Shin." + side, thigh,
-                new Vector3(kneeX, cy, z(0.29f)),
-                new Vector3(ankleX, cy, z(0.085f)));
+                new Vector3(kneeX, y(0.29f), cz),
+                new Vector3(ankleX, y(0.085f), cz));
             Add("Foot." + side, shin,
-                new Vector3(ankleX, cy, z(0.085f)),
-                new Vector3(ankleX, cy + depth * 0.20f, z(0.045f)));
+                new Vector3(ankleX, y(0.085f), cz),
+                new Vector3(ankleX, y(0.045f), cz + depth * 0.20f));
         }
 
         return rig;
@@ -221,24 +222,25 @@ public sealed class SkeletonRig
             clip.AddOrReplaceBoneKeyframe(boneIndex, rig.Bones[boneIndex], 0);
         }
 
-        void Key(int frame, float upperY, float forearmY, float handZ)
+        void Key(int frame, float upperZ, float forearmZ, float handX)
         {
-            rig.Bones[upper].RotationDegrees = new Vector3(0, upperY, 0);
-            rig.Bones[forearm].RotationDegrees = new Vector3(0, forearmY, 0);
-            rig.Bones[hand].RotationDegrees = new Vector3(0, 0, handZ);
+            // In X Anima's Y-up coordinates, the arm is raised in the XY plane around Z.
+            rig.Bones[upper].RotationDegrees = new Vector3(0, 0, upperZ);
+            rig.Bones[forearm].RotationDegrees = new Vector3(0, 0, forearmZ);
+            rig.Bones[hand].RotationDegrees = new Vector3(handX, 0, 0);
             clip.AddOrReplaceBoneKeyframe(upper, rig.Bones[upper], frame);
             clip.AddOrReplaceBoneKeyframe(forearm, rig.Bones[forearm], frame);
             clip.AddOrReplaceBoneKeyframe(hand, rig.Bones[hand], frame);
         }
 
-        Key(12, -82, -18, 0);
-        Key(18, -82, -18, 0);
-        Key(24, -82, -18, 20);
-        Key(30, -82, -18, -20);
-        Key(36, -82, -18, 20);
-        Key(42, -82, -18, -20);
-        Key(48, -82, -18, 0);
-        Key(60, -48, -8, 0);
+        Key(12, 78, 16, 0);
+        Key(18, 78, 16, 0);
+        Key(24, 78, 16, 20);
+        Key(30, 78, 16, -20);
+        Key(36, 78, 16, 20);
+        Key(42, 78, 16, -20);
+        Key(48, 78, 16, 0);
+        Key(60, 42, 8, 0);
         Key(72, 0, 0, 0);
 
         rig.Bones[upper].RotationDegrees = Vector3.Zero;
@@ -313,9 +315,9 @@ public sealed class SkeletonRig
         return bounds
             .Where(x =>
             {
-                float planar = Math.Max(x.size.X, x.size.Y);
-                bool flatLargeSurface = x.size.Z <= Math.Max(0.004f, planar * 0.002f)
-                    && planar > 0.75f * bounds.Where(b => b.size.Z > 0.02f).Select(b => b.size.Z).DefaultIfEmpty(1f).Max();
+                float planar = Math.Max(x.size.X, x.size.Z);
+                bool flatLargeSurface = x.size.Y <= Math.Max(0.004f, planar * 0.002f)
+                    && planar > 0.75f * bounds.Where(b => b.size.Y > 0.02f).Select(b => b.size.Y).DefaultIfEmpty(1f).Max();
                 return !flatLargeSurface;
             })
             .Select(x => x.obj)
@@ -324,15 +326,15 @@ public sealed class SkeletonRig
 
     private static float EstimateCharacterHeight(IEnumerable<SceneObject> objects)
     {
-        float minZ = float.MaxValue, maxZ = float.MinValue;
+        float minY = float.MaxValue, maxY = float.MinValue;
         foreach (SceneObject obj in objects)
         foreach (VertexData vertex in obj.Vertices)
         {
-            float z = obj.TransformPoint(vertex.Position).Z;
-            minZ = Math.Min(minZ, z);
-            maxZ = Math.Max(maxZ, z);
+            float y = obj.TransformPoint(vertex.Position).Y;
+            minY = Math.Min(minY, y);
+            maxY = Math.Max(maxY, y);
         }
-        return maxZ > minZ ? maxZ - minZ : 1f;
+        return maxY > minY ? maxY - minY : 1f;
     }
 
     public static float DistanceToSegment(Vector3 point, Vector3 a, Vector3 b)
