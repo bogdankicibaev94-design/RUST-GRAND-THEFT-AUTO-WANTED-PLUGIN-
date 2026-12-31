@@ -1,13 +1,13 @@
 Product: X Anima
-Version: 0.4.0
+Version: 0.5.0-alpha
 Project: XAnima/src/BerriesStudio/BerriesStudio.csproj
 Framework: .NET 8 Windows Forms
 Target: win-x64 self-contained
 Startup: WelcomeForm -> MainForm
 Project format: .xanima (legacy .berries3d import supported)
-First animation system: object transform keyframes; UNIT_01 composite test model with 3-second waving-arm demo; G/R/S transform and I keyframe shortcuts
+Animation: object transform keyframes plus skeletal bone rotation tracks; humanoid rig authoring, four-weight vertex skinning, viewport bone selection and editing; 3-second arm-wave demo; G/R/S transforms and I keyframe shortcut
 Storage: %LOCALAPPDATA%\XAnima\settings.json and %LOCALAPPDATA%\XAnima\Autosaves
-Important: skeletal animation/IK/skin weights are not implemented in 0.4.0; CPU software viewport remains a performance limitation.
+Rigging alpha: basic humanoid skeleton and CPU skinning are implemented. Automatic weights are a starting point and should be inspected/rebound; IK, weight painting, glTF/FBX skeletal import/export and advanced retargeting are not implemented. CPU software viewport remains a performance limitation.
 Build: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-XAnima.ps1
 Installer: root Install-XAnima.ps1
 
