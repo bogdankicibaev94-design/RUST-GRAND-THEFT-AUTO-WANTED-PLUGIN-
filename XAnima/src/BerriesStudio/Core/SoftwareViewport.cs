@@ -29,6 +29,8 @@ public sealed class SoftwareViewport : Control
     private float _renderScale = 1f;
 
     public int SelectedObjectIndex { get; set; } = -1;
+    public bool ShowSkeleton { get; set; }
+    public int SelectedBoneIndex { get; set; } = -1;
 
     public float RenderScale
     {
@@ -44,6 +46,7 @@ public sealed class SoftwareViewport : Control
     public bool Wireframe { get; set; }
     public bool ShowTextures { get; set; } = true;
     public event EventHandler? ViewChanged;
+    public event EventHandler? SelectedBoneChanged;
 
     public SoftwareViewport()
     {
@@ -120,6 +123,7 @@ public sealed class SoftwareViewport : Control
             e.Graphics.DrawImage(_frame, ClientRectangle);
         }
         DrawSelectionOutline(e.Graphics);
+        if (ShowSkeleton) DrawSkeletonOverlay(e.Graphics);
         using var font = new Font("Segoe UI", 8.5f);
         using var brush = new SolidBrush(Color.FromArgb(190, 195, 205));
         e.Graphics.DrawString("ЛКМ — вращение   ПКМ/СКМ — панорама   Колесо — масштаб   Ctrl+F — вписать", font, brush, 12, Height - 25);
@@ -161,6 +165,9 @@ public sealed class SoftwareViewport : Control
         }
 
         ProjectedVertex[][]? projectedObjects = null;
+        Matrix4x4[]? rigMatrices = _scene?.Skeleton is { Bones.Count: > 0 } rig
+            ? rig.EvaluatePoseMatrices()
+            : null;
         if (_scene != null && _scene.Objects.Count > 0)
         {
             Quaternion rotation = Quaternion.CreateFromYawPitchRoll(_yaw, _pitch, 0);
@@ -199,6 +206,11 @@ public sealed class SoftwareViewport : Control
                         vertex.Normal = normal.LengthSquared() > 1e-12f ? Vector3.Normalize(normal) : Vector3.UnitY;
                     }
                     else vertex.Normal = Vector3.UnitY;
+                    if (rigMatrices != null && obj.BoneIndices.Length >= (vertexIndex * 4 + 4))
+                    {
+                        vertex.Position = SkeletonRig.DeformPosition(obj, vertexIndex, vertex.Position, rigMatrices);
+                        vertex.Normal = SkeletonRig.DeformNormal(obj, vertexIndex, vertex.Normal, rigMatrices);
+                    }
                     projected[vertexIndex] = Project(vertex, rotation, viewCenter, _distance, focal, width, height);
                 }
 
@@ -247,6 +259,77 @@ public sealed class SoftwareViewport : Control
                 }
             }
         }
+    }
+
+    private void DrawSkeletonOverlay(Graphics graphics)
+    {
+        if (_scene?.Skeleton is not { Bones.Count: > 0 } rig) return;
+
+        Matrix4x4[] matrices = rig.EvaluatePoseMatrices();
+        Quaternion viewRotation = Quaternion.CreateFromYawPitchRoll(_yaw, _pitch, 0);
+        float focal = Math.Min(Width, Height) * 0.95f;
+        Vector3 viewCenter = _center + _pan;
+
+        using var normalPen = new Pen(Color.FromArgb(235, 70, 190, 225), 2.2f);
+        using var selectedPen = new Pen(Color.FromArgb(255, 255, 176, 74), 4.0f);
+        using var jointBrush = new SolidBrush(Color.FromArgb(235, 225, 238, 248));
+        using var selectedBrush = new SolidBrush(Color.FromArgb(255, 255, 176, 74));
+        using var labelBrush = new SolidBrush(Color.FromArgb(225, 238, 243, 250));
+        using var font = new Font("Segoe UI", 7.5f, FontStyle.Bold);
+
+        for (int i = 0; i < rig.Bones.Count; i++)
+        {
+            SkeletonBone bone = rig.Bones[i];
+            Vector3 head = Vector3.Transform(bone.Head, matrices[i]);
+            Vector3 tail = Vector3.Transform(bone.Tail, matrices[i]);
+            var a = ProjectPoint(head, viewRotation, viewCenter, Width, Height, focal);
+            var b = ProjectPoint(tail, viewRotation, viewCenter, Width, Height, focal);
+            if (!a.Valid || !b.Valid) continue;
+
+            bool selected = i == SelectedBoneIndex;
+            graphics.DrawLine(selected ? selectedPen : normalPen, a.X, a.Y, b.X, b.Y);
+            float jointSize = selected ? 7f : 4.5f;
+            Brush brush = selected ? selectedBrush : jointBrush;
+            graphics.FillEllipse(brush, a.X - jointSize / 2f, a.Y - jointSize / 2f, jointSize, jointSize);
+            graphics.FillEllipse(brush, b.X - jointSize / 2f, b.Y - jointSize / 2f, jointSize, jointSize);
+            if (selected)
+                graphics.DrawString(bone.Name, font, labelBrush, b.X + 7, b.Y + 4);
+        }
+    }
+
+    private int HitTestBone(Point location)
+    {
+        if (_scene?.Skeleton is not { Bones.Count: > 0 } rig) return -1;
+
+        Matrix4x4[] matrices = rig.EvaluatePoseMatrices();
+        Quaternion viewRotation = Quaternion.CreateFromYawPitchRoll(_yaw, _pitch, 0);
+        float focal = Math.Min(Width, Height) * 0.95f;
+        Vector3 viewCenter = _center + _pan;
+        float bestDistance = 13f;
+        int bestIndex = -1;
+
+        for (int i = 0; i < rig.Bones.Count; i++)
+        {
+            SkeletonBone bone = rig.Bones[i];
+            Vector3 head = Vector3.Transform(bone.Head, matrices[i]);
+            Vector3 tail = Vector3.Transform(bone.Tail, matrices[i]);
+            var a = ProjectPoint(head, viewRotation, viewCenter, Width, Height, focal);
+            var b = ProjectPoint(tail, viewRotation, viewCenter, Width, Height, focal);
+            if (!a.Valid || !b.Valid) continue;
+
+            float dx = b.X - a.X, dy = b.Y - a.Y;
+            float lengthSquared = dx * dx + dy * dy;
+            float t = lengthSquared < 1e-5f ? 0f :
+                Math.Clamp(((location.X - a.X) * dx + (location.Y - a.Y) * dy) / lengthSquared, 0f, 1f);
+            float px = a.X + t * dx, py = a.Y + t * dy;
+            float distance = MathF.Sqrt((location.X - px) * (location.X - px) + (location.Y - py) * (location.Y - py));
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
     }
 
     private void DrawSelectionOutline(Graphics graphics)
@@ -508,6 +591,21 @@ public sealed class SoftwareViewport : Control
     {
         base.OnMouseDown(e);
         Focus(); _lastMouse = e.Location;
+
+        if (e.Button == MouseButtons.Left && ShowSkeleton)
+        {
+            int hit = HitTestBone(e.Location);
+            if (hit >= 0)
+            {
+                SelectedBoneIndex = hit;
+                InvalidateOverlay();
+                SelectedBoneChanged?.Invoke(this, EventArgs.Empty);
+                _dragOrbit = false;
+                _dragPan = false;
+                return;
+            }
+        }
+
         _dragOrbit = e.Button == MouseButtons.Left;
         _dragPan = e.Button == MouseButtons.Right || e.Button == MouseButtons.Middle;
     }
