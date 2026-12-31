@@ -84,6 +84,8 @@ public static class SceneExporter
                 savedAt = DateTimeOffset.Now,
                 sourcePath = scene.SourcePath,
                 objects = scene.Objects.Select(o => new { o.Name, o.Visible, o.Position, o.RotationDegrees, o.Scale }).ToArray(),
+                skeleton = scene.Skeleton,
+                skin = scene.Objects.Select(o => new { boneIndices = o.BoneIndices, boneWeights = o.BoneWeights }).ToArray(),
                 animations = scene.Animations
             };
             File.WriteAllText(Path.Combine(temp, "project.json"), JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
@@ -135,6 +137,23 @@ public static class SceneExporter
                             scene.Objects[i].RotationDegrees = JsonSerializer.Deserialize<System.Numerics.Vector3>(rot.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
                         if (objects[i].TryGetProperty("Scale", out var scale))
                             scene.Objects[i].Scale = JsonSerializer.Deserialize<System.Numerics.Vector3>(scale.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
+                    }
+                }
+
+                if (doc.RootElement.TryGetProperty("skeleton", out var skeleton) && skeleton.ValueKind == JsonValueKind.Object)
+                {
+                    scene.Skeleton = JsonSerializer.Deserialize<SkeletonRig>(skeleton.GetRawText(), new JsonSerializerOptions { IncludeFields = true });
+                }
+
+                if (doc.RootElement.TryGetProperty("skin", out var skin) && skin.ValueKind == JsonValueKind.Array)
+                {
+                    int skinCount = Math.Min(scene.Objects.Count, skin.GetArrayLength());
+                    for (int i = 0; i < skinCount; i++)
+                    {
+                        if (skin[i].TryGetProperty("boneIndices", out var boneIndices) && boneIndices.ValueKind == JsonValueKind.Array)
+                            scene.Objects[i].BoneIndices = boneIndices.Deserialize<int[]>() ?? Array.Empty<int>();
+                        if (skin[i].TryGetProperty("boneWeights", out var boneWeights) && boneWeights.ValueKind == JsonValueKind.Array)
+                            scene.Objects[i].BoneWeights = boneWeights.Deserialize<float[]>() ?? Array.Empty<float>();
                     }
                 }
 
