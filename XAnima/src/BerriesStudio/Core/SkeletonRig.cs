@@ -292,6 +292,20 @@ public sealed class SkeletonRig
         return result.LengthSquared() > 1e-10f ? Vector3.Normalize(result) : worldNormal;
     }
 
+    public static string[] HideGroundSurfaces(SceneData scene)
+    {
+        var characterObjects = new HashSet<SceneObject>(GetCharacterObjects(scene));
+        var hidden = new List<string>();
+        foreach (SceneObject obj in scene.Objects)
+        {
+            if (!obj.Visible || obj.Vertices.Length == 0 || characterObjects.Contains(obj))
+                continue;
+            obj.Visible = false;
+            hidden.Add(obj.Name);
+        }
+        return hidden.ToArray();
+    }
+
     private static SceneObject[] GetCharacterObjects(SceneData scene)
     {
         var candidates = scene.Objects.Where(o => o.Visible && o.Vertices.Length > 0).ToArray();
